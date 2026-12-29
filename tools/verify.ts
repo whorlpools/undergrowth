@@ -1,0 +1,51 @@
+// Proves in a real browser that painted markings persist. Run `npm run build && npx vite preview` first.
+//   node tools/verify.ts [url]     CHROME=/path/to/chrome to choose the browser
+import { chromium } from 'playwright-core'
+const url = process.argv[2] ?? 'http://localhost:4173/'
+const b = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
+const p = await (await b.newContext({ viewport: { width: 900, height: 800 } })).newPage(), errors: string[] = []
+p.on('pageerror', e => errors.push(e.message)); await p.goto(url); await p.waitForFunction('window.__lab')
+let bad = 0; const say = (ok: boolean, t: string) => { if (!ok) bad++; console.log((ok ? 'PASS ' : 'FAIL ') + t) }
+
+const r = await p.evaluate(async () => {
+  const { app, cat, coat, painter, SK } = (window as any).__lab, sleep = (n: number) => new Promise(q => setTimeout(q, n))
+  await cat.preload('stand'); await cat.preload('sit'); app.ticker.stop()
+  const spots: any = { leftFlank: [330, 850], rightFlank: [330, 1200], back: [350, 1030], leftThigh: [260, 290], rightShoulder: [960, 1755], tail: [1690, 1024], forehead: [1240, 1024], leftCheek: [1065, 812] }
+  const colours = [[255, 0, 255], [0, 255, 255], [0, 0, 255], [255, 255, 0], [0, 255, 0], [255, 0, 0], [0, 128, 255], [128, 0, 255]]
+  coat.beginEdit(); Object.values(spots).forEach((s: any, i) => { for (let y = s[1] - 30; y < s[1] + 30; y++) for (let x = s[0] - 30; x < s[0] + 30; x++) { coat.touch(Math.floor(y / 64) * 32 + Math.floor(x / 64)); coat.paint.set([...colours[i], 255], (y * 2048 + x) * 4) } }); coat.endEdit(); coat.flush(app.renderer)
+  // where on the drawing does a coat point land, if it is visible?
+  const find = (P: any, u: number, v: number) => { if (P.mirror) v = 2048 - v; const { pos, coat: C, tris } = P; for (let t = 0; t < tris.length; t += 3) { const [i, j, k] = [tris[t] * 2, tris[t + 1] * 2, tris[t + 2] * 2], D = (C[j] - C[i]) * (C[k + 1] - C[i + 1]) - (C[k] - C[i]) * (C[j + 1] - C[i + 1]); if (Math.abs(D) < 1e-6) continue; const a = ((u - C[i]) * (C[k + 1] - C[i + 1]) - (C[k] - C[i]) * (v - C[i + 1])) / D, q = ((C[j] - C[i]) * (v - C[i + 1]) - (u - C[i]) * (C[j + 1] - C[i + 1])) / D; if (a >= 0 && q >= 0 && a + q <= 1) return [pos[i] + (pos[j] - pos[i]) * a + (pos[k] - pos[i]) * q, pos[i + 1] + (pos[j + 1] - pos[i + 1]) * a + (pos[k + 1] - pos[i + 1]) * q] } return null }
+  const gl = app.renderer.gl, seen: Record<string, Set<string>> = {}; let checks = 0, miss: string[] = []
+  const frames: [string, string, number, number][] = []; for (const d of ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE']) { for (const ph of [0, 0.2, 0.4, 0.6, 0.8]) frames.push([d, 'stand', 40, ph], [d, 'stand', 135, ph]); frames.push([d, 'sit', 0, 0]) }
+  for (const [d, pose, speed, phase] of frames) {
+    cat.face(d, true); Object.assign(cat.motion, { pose, speed, phase, crouch: 0, time: 1.2 }); cat.refresh(); await sleep(0); cat.refresh(); app.render()
+    const P = cat.posed(), m = P.mirror ? -1 : 1, res = app.renderer.resolution
+    Object.entries(spots).forEach(([n, s]: any, i) => { const q = find(P, s[0], s[1]); if (!q) return; const h = painter.pick(P, q[0], q[1]); if (!h || Math.hypot(h[0] - s[0], h[1] - s[1]) > 6) return
+      if ([[9, 0], [-9, 0], [0, 9], [0, -9]].some(k => !painter.pick(P, q[0] + k[0], q[1] + k[1]))) return // edge-on to the viewer: the mark is a sliver under the outline
+      const o = cat.container.toGlobal({ x: q[0] * m, y: q[1] }), c = colours[i], tc = c[0] + c[1] + c[2]; let err = 9, got = ''
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      // the ink outline may legitimately cross one sample, so look at a small cross; the 60px mark is far larger than it
+      for (const [ox, oy] of [[0, 0], [6, 0], [-6, 0], [0, 6], [0, -6]]) { const px = new Uint8Array(4); gl.readPixels(Math.floor(o.x * res) + ox, gl.drawingBufferHeight - 1 - Math.floor(o.y * res) + oy, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const tot = px[0] + px[1] + px[2] || 1, e = Math.abs(px[0] / tot - c[0] / tc) + Math.abs(px[1] / tot - c[1] / tc) + Math.abs(px[2] / tot - c[2] / tc); if (e < err) { err = e; got = [...px].join() } }
+      checks++; (seen[n] ??= new Set()).add(pose === 'sit' ? d + '(sit)' : d); if (err > 0.3) miss.push(`${n} ${d} ${pose} ${speed} ${phase} got ${got}`) })
+  }
+  // planted paws: ground travel must cancel the paw's own movement
+  cat.face('E', true); let slip = 0; const K = SK.scale
+  for (const v of [40, 135]) { Object.assign(cat.motion, { pose: 'stand', speed: v, phase: 0, crouch: 0 }); let prev: any = null, x = 0; for (let i = 0; i < 240; i++) { cat.update(1 / 240, v, false); x += v / 240; const now = Object.fromEntries(['FL', 'FR', 'HL', 'HR'].map(l => [l, cat.grounded[l] ? cat.joints.find((j: any) => j.name === l + 3).x / K + x : null])); if (prev) for (const l in now) if (now[l] !== null && prev[l] !== null) slip = Math.max(slip, Math.abs(now[l]! - prev[l]!) * 240 / v); prev = now } }
+  let strokes = 0; painter.begin(cat.posed()); const s0 = performance.now(); for (let i = 0; i < 60; i++) { painter.stroke(-150 + i * 5, -280, -145 + i * 5, -280, { size: 60, hardness: 0.7, opacity: 1, colour: [9, 9, 9], erase: false, mirror: true }); coat.flush(app.renderer) } strokes = (performance.now() - s0) / 60; painter.end(); coat.undo(); coat.flush(app.renderer)
+  let skin = 0; for (let i = 0; i < 100; i++) { const t = performance.now(); cat.refresh(); skin += performance.now() - t }
+  Object.assign(cat.motion, { speed: 0 }); app.ticker.start()
+  return { checks, miss, seen: Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, [...v].join(' ')])), slip, skin: skin / 100, strokes }
+})
+say(r.miss.length === 0 && r.checks > 200, `${r.checks} marking checks across 8 directions, walking, running and sitting; ${r.miss.length} wrong`); r.miss.slice(0, 12).forEach(m => console.log('   ', m)); console.log(r.seen)
+say(r.slip < 0.02, `planted paws drift ${(r.slip * 100).toFixed(2)}% of travel speed`); console.log(`     skinning takes ${r.skin.toFixed(2)} ms a frame here, a large mirrored brush step ${r.strokes.toFixed(1)} ms`)
+
+// a real brush stroke, saved, survives a reload byte for byte
+const hash = () => p.evaluate(async () => { const { coat } = (window as any).__lab; return [...new Uint8Array(await crypto.subtle.digest('SHA-256', coat.paint))].join() + coat.base })
+const dirty = await hash(); await p.click('#left'); await p.waitForTimeout(400)
+const c = await p.evaluate(() => { const { rig } = (window as any).__lab; return { x: rig.x, y: rig.y - 230 * rig.scale.y } })
+await p.mouse.move(c.x - 40, c.y); await p.mouse.down(); await p.mouse.move(c.x + 40, c.y + 12, { steps: 8 }); await p.mouse.up(); const painted = await hash(); say(painted !== dirty, 'mouse stroke changes the coat')
+await p.keyboard.press('Control+z'); say(await hash() === dirty, 'undo restores it exactly'); await p.keyboard.press('Control+Shift+z'); say(await hash() === painted, 'redo restores it exactly')
+await p.waitForFunction(() => document.querySelector('#status')!.textContent === 'Saved on this device', null, { timeout: 20000 }); await p.reload(); await p.waitForFunction('window.__lab'); say(await hash() === painted, 'coat is identical after closing and reopening')
+await p.click('#cats'); const dl = p.waitForEvent('download'); await p.click('#exp'); const f = await (await dl).path(); await p.click('#new'); await p.waitForFunction(() => !(document.querySelector('#box') as HTMLDialogElement).open); say(await hash() !== painted, 'new cat starts clean')
+await p.click('#cats'); await p.setInputFiles('#file', f); await p.waitForFunction(() => !(document.querySelector('#box') as HTMLDialogElement).open, null, { timeout: 20000 }); say(await hash() === painted, 'exported file imports identically')
+say(!errors.length, 'no page errors ' + errors.join('; ')); await b.close(); process.exit(bad ? 1 : 0)

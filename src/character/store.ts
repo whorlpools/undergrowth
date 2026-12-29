@@ -1,0 +1,32 @@
+import { unzlibSync, zlibSync } from 'fflate'
+import { SIZE, toHex, hex, type Coat } from '../coat/Coat'
+
+/** A saved cat. The same record is stored in the browser, exported as a file, and later sent between players. */
+export interface CharacterFile { format: 'undergrowth-cat'; version: 1; id: string; name: string; updated: string; coat: { atlas: 'adult-1'; size: number; base: string; paint: string } }
+
+const pipe = async (d: Uint8Array, t: CompressionStream | DecompressionStream) => new Uint8Array(await new Response(new Blob([d as BlobPart]).stream().pipeThrough(t as any)).arrayBuffer())
+// The browser's own compressor runs off the main thread. Safari before 16.4 lacks it, so fall back to script.
+const squeeze = async (d: Uint8Array) => (typeof CompressionStream === 'function' ? pipe(d, new CompressionStream('deflate')) : zlibSync(d, { level: 3 }))
+const expand = async (d: Uint8Array) => (typeof DecompressionStream === 'function' ? pipe(d, new DecompressionStream('deflate')) : unzlibSync(d))
+const b64 = (d: Uint8Array) => { let s = ''; for (let i = 0; i < d.length; i += 32768) s += String.fromCharCode(...d.subarray(i, i + 32768)); return btoa(s) }
+export const newId = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
+
+export async function pack(id: string, name: string, coat: Coat): Promise<CharacterFile> {
+  const raw = new Uint8Array(coat.paint) // snapshot, so painting can go on while it compresses
+  const base = toHex(coat.base)
+  return { format: 'undergrowth-cat', version: 1, id, name, updated: new Date().toISOString(), coat: { atlas: 'adult-1', size: SIZE, base, paint: b64(await squeeze(raw)) } }
+}
+export async function unpack(f: CharacterFile) {
+  if (f?.format !== 'undergrowth-cat') throw new Error('That file is not an Undergrowth cat.')
+  if (f.version !== 1 || f.coat?.atlas !== 'adult-1' || f.coat.size !== SIZE) throw new Error('That cat was made for a different coat map, so its markings would not line up.')
+  if (!/^#[0-9a-f]{6}$/i.test(f.coat.base)) throw new Error('That cat file is damaged.')
+  const paint = await expand(Uint8Array.from(atob(f.coat.paint), c => c.charCodeAt(0)))
+  if (paint.length !== SIZE * SIZE * 4) throw new Error('That cat file is damaged.')
+  return { id: String(f.id), name: String(f.name).slice(0, 40), base: hex(f.coat.base), paint }
+}
+
+const open = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('undergrowth', 1); r.onupgradeneeded = () => r.result.createObjectStore('cats', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
+const run = async <T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>) => { const db = await open(); try { return await new Promise<T>((ok, no) => { const t = db.transaction('cats', mode), q = f(t.objectStore('cats')); t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error) }) } finally { db.close() } }
+export const saveCat = (c: CharacterFile) => run('readwrite', s => s.put(c))
+export const listCats = () => run<CharacterFile[]>('readonly', s => s.getAll()).then(a => a.sort((x, y) => y.updated.localeCompare(x.updated)))
+export const deleteCat = (id: string) => run('readwrite', s => s.delete(id))

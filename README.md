@@ -1,1 +1,40 @@
-# undergrowth
+# Undergrowth: character prototype
+
+One cat, drawn in flat illustrated parts, bent by a skeleton, wearing a coat you can paint.
+
+    npm install
+    npm run dev        # open the printed address
+    npm run build      # static site in dist/, host it anywhere
+    npm run standalone # one self-contained HTML file in standalone/
+
+Pushing to `main` checks the artwork, builds the site and publishes it with GitHub Pages.
+
+## Layout
+
+| Folder | What it does |
+| --- | --- |
+| `src/character` | Rig loading, skeleton and gait, drawing one cat, the saved-cat file format |
+| `src/coat` | Coat atlas, brushes, undo, starter patterns. No knowledge of animation |
+| `src/world` | The 25 x 35 clearing and its stand-in scenery |
+| `src/lab` | Skeleton and paw overlays for the Inspect screen |
+| `src/input.ts` | Local input only |
+| `src/main.ts` | The Paint, Roam and Inspect screens |
+| `public/cat` | Generated rig and sheets the browser loads |
+| `art`, `templates` | Artwork sources and illustrator guides, see `docs/ARTWORK.md` |
+| `tools` | Build-time only: rig baker, artwork checker and packer, browser test |
+
+## Checks
+
+    npm run build && npx vite preview &
+    npm run standalone # one self-contained HTML file in standalone/
+    npm run verify     # needs Chrome; set CHROME to its path
+
+`verify` marks eight places on the coat, then reads the rendered pixels back in all eight directions while the cat walks, runs and sits. Marks turned edge-on to the viewer are skipped. It also checks paw sliding, undo, saving, and export and import.
+
+## Tuning
+
+- Movement: `src/character/motion.ts`
+- Proportions, coat map layout, bone weights: `tools/guide.ts`, then `npm run rig`
+- Which part draws in front: `ORDER` in `tools/bake.ts`, then `npm run rig`
+
+Changing the coat map layout breaks existing saved cats. Change the `adult-1` atlas name in `src/character/store.ts` when you do.

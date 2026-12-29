@@ -1,0 +1,33 @@
+{
+  "name": "undergrowth",
+  "version": "1.0.0",
+  "description": "Undergrowth character prototype",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p . && vite build",
+    "rig": "sh tools/bake-all.sh && node tools/bake.ts --only=none && node tools/pack.ts && node tools/templates.ts",
+    "art:check": "node tools/pack.ts --check",
+    "art:pack": "node tools/pack.ts",
+    "art:standins": "sh tools/bake-all.sh --art",
+    "verify": "node tools/verify.ts",
+    "standalone": "npm run build && node tools/standalone.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource/alegreya": "^6.0.1",
+    "@fontsource/alegreya-sans": "^6.0.1",
+    "fflate": "^0.8.4",
+    "pixi.js": "^8.24.0"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "@types/node": "^26.6.12",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "type": "module",
+  "private": true
+}
