@@ -19,9 +19,11 @@ export const WALK = 40, RUN = 290 // cat units per second, for a cat with full-l
 // slowed by a third so it reads well at the game's size.
 const runness = (v: number) => ss(WALK * 1.25, RUN * 0.8, v)
 const period = (v: number) => 0.86 + (0.42 - 0.86) * ss(WALK * 0.6, RUN * 0.8, v)
-const duty = (v: number) => 0.64 + (0.3 - 0.64) * runness(v)
+const duty = (v: number) => 0.64 + (0.26 - 0.64) * runness(v)
 /** Share of the stride by which each paw runs ahead of the left hind paw: [walking, running]. */
-const LEAD: Record<string, [number, number]> = { HL: [0, 0], FL: [0.25, 0.43], HR: [0.5, 0.9], FR: [0.75, 0.53] }
+const LEAD: Record<string, [number, number]> = { HL: [0, 0], FL: [0.25, 0.36], HR: [0.5, 0.86], FR: [0.75, 0.58] }
+/** When running, one leg of each pair leads: it lands later and further ahead than the other, so the two never move as one. */
+const AHEAD: Record<string, number> = { HL: -2, HR: 4, FR: -4, FL: 5 }
 /** Hip height against the full-grown cat's. Speed and stride time both follow its square root, as they do between real animals of different sizes. */
 export const legSize = (bones: BoneDef[]) => bones.find(b => b.name === 'HL0')!.rest[2] / 43.468
 
@@ -65,7 +67,7 @@ export function solve(bones: BoneDef[], m: MotionState, mirror: boolean, tweak: 
   const local: Record<string, number[]> = {}
   const at = (p: number) => Math.cos(ph - p * TAU) // a wave that peaks at stride position p
   const round = r * at(0.94) // +1 back rounded and paws gathered, -1 stretched out
-  const tilt = r * 0.08 * at(0.33), pelvis = 0.42 * round, chest = -0.2 * round
+  const tilt = r * 0.08 * at(0.33), pelvis = 0.5 * round, chest = -0.25 * round
   const sway = side * w * (1 - r) * Math.sin(ph) * 0.05
   local.root = pitchR(tilt)
   local.pelvis = mulR(yawR(sway), mulR(pitchR(pelvis), rollR(side * w * (1 - r) * Math.sin(ph) * 0.05)))
@@ -79,9 +81,9 @@ export function solve(bones: BoneDef[], m: MotionState, mirror: boolean, tweak: 
     local['tail' + i] = mulR(yawR(y), pitchR(p)) }
   for (const b in tweak) local[b] = mulR(local[b] ?? pitchR(0), pitchR(tweak[b]))
 
-  const bob = w * (1 - r) * 0.8 * Math.cos(2 * ph + 0.4) + g * r * (3.2 * Math.cos(2 * ph - 0.88 * TAU) + 1.4 * at(0.93) - 2)
+  const bob = w * (1 - r) * 0.8 * Math.cos(2 * ph + 0.4) + g * r * (4.2 * Math.cos(2 * ph - 0.86 * TAU) + 1.6 * at(0.92) - 1.5)
   // Rounding the back draws hips and shoulders together and lifts the middle; stretching does the opposite.
-  const slide: Record<string, V3> = { root: [0, 0, 1.6 * g * round], pelvis: [6 * g * round, 0, -1.5 * g * round], chest: [-4 * g * round, 0, -2.4 * g * round] }
+  const slide: Record<string, V3> = { root: [0, 0, 1.6 * g * round], pelvis: [7 * g * round, 0, -1.5 * g * round], chest: [-4 * g * round, 0, -2.4 * g * round] }
   bones.forEach((b, i) => {
     if (/^[FH][LR]/.test(b.name)) return
     const L = local[b.name] ?? pitchR(0)
@@ -98,13 +100,13 @@ export function solve(bones: BoneDef[], m: MotionState, mirror: boolean, tweak: 
   for (const leg of ['FL', 'FR', 'HL', 'HR']) {
     const I = [0, 1, 2, 3].map(k => idx.get(leg + k)!), rest = I.map(i => bones[i].rest), front = leg[0] === 'F'
     if (sit) { grounded[leg] = true; I.forEach((i, k) => { P[i] = [...rest[k]] as V3; mats[i] = mat(pitchR(tweak[leg + k] ?? 0), P[i], rest[k]) }); continue }
-    const o = LEAD[mirror ? leg[0] + (leg[1] === 'L' ? 'R' : 'L') : leg], p = (m.phase + o[0] + (o[1] - o[0]) * r) % 1, plant = p < D
+    const own = mirror ? leg[0] + (leg[1] === 'L' ? 'R' : 'L') : leg, o = LEAD[own], p = (m.phase + o[0] + (o[1] - o[0]) * r) % 1, plant = p < D
     let dx = 0, dz = 0, foot = 0, toe = 0
     const U = plant ? 0 : (p - D) / (1 - D), free = ss(0, 0.25, U) * (1 - ss(0.7, 1, U)) // 1 in mid-air, easing to 0 at each touch of the ground
-    const mid = r * g * (front ? 4 : 3), mix = (a: number, b: number) => a + (b - a) * r
+    const mid = r * g * (3 + AHEAD[own]), mix = (a: number, b: number) => a + (b - a) * r
     if (plant) { const u = p / D; dx = mid + stride * (0.5 - u); foot = mix(-0.42 * ss(0.62, 1, u) * w, front ? 0.3 * Math.sin(Math.PI * Math.min(1, u / 0.7)) - 0.8 * ss(0.5, 1, u) : 0.2 + 0.2 * Math.sin(Math.PI * Math.min(1, u / 0.6)) - 1.05 * ss(0.3, 1, u)) }
     else { const u = (p - D) / (1 - D), e = u * u * (3 - 2 * u), away = u * (1 - u) * (1 - 2 * u) * (1 - D) * v * T // leaves and meets the ground at the ground's own speed, so it trails behind, then reaches ahead and draws back
-      dx = mid + stride * (e - 0.5) - r * (front ? 1.5 : 1.35) * away
+      dx = mid + stride * (e - 0.5) - r * (front ? 1.6 : 1.7) * away
       dz = mix(Math.sin(Math.PI * Math.pow(u, 0.85)) * 3.6 * g * w, Math.sin(Math.PI * Math.pow(u, front ? 0.75 : 0.85)) * (front ? 14 : 9) * g)
       const step = -w * (0.42 * (1 - ss(0, 0.5, u)) + (front ? 0.95 : 0.5) * Math.sin(Math.PI * u)) * (1 - ss(0.75, 1, u))
       foot = mix(step, front ? -0.8 + 0.8 * ss(0.3, 0.85, u) : -0.85 + 1.05 * ss(0.35, 0.95, u)); toe = foot }
@@ -121,7 +123,7 @@ export function solve(bones: BoneDef[], m: MotionState, mirror: boolean, tweak: 
     const knee: V3 = [hip[0] + Math.cos(base + a) * l1, rest[1][1], hip[2] + Math.sin(base + a) * l1]
     const ang = (A: V3, B: V3) => Math.atan2(B[2] - A[2], B[0] - A[0])
     if (!front && !plant) { // a folding thigh stops short of the back; the shin folds up behind it instead
-      const most = ang(rest[0], rest[1]) + FOLD, a0 = ang(hip, knee), over = a0 - most + 0.2
+      const most = ang(rest[0], rest[1]) + FOLD + 0.7 * Math.max(0, pelvis), a0 = ang(hip, knee), over = a0 - most + 0.2
       if (over > 0) { const a1 = a0 + (most - 0.2 + 0.2 * Math.tanh(over / 0.2) - a0) * free; knee[0] = hip[0] + Math.cos(a1) * l1; knee[2] = hip[2] + Math.sin(a1) * l1
         const x = knee[0] - Math.sqrt(Math.max(0, l2 * l2 - (knee[2] - wrist[2]) ** 2)); paw[0] += (x - wrist[0]) * free; wrist[0] += (x - wrist[0]) * free }
     }
