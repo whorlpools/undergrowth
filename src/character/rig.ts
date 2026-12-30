@@ -19,7 +19,7 @@ export const MIRROR: Partial<Record<Compass, Compass>> = { SW: 'SE', W: 'E', NW:
 
 /** Everything needed to draw one kind of cat. Views load on demand and are shared by all cats. */
 /** The single-file build embeds everything here; a normal build leaves it unset and loads files. */
-declare global { interface Window { __cat?: { rig: Record<string, string>; art: Record<string, string>; skeleton: Skeleton; sheets: Record<string, Sheet>; coats?: Record<string, string> } } }
+declare global { interface Window { __cat?: { rig: Record<string, string>; art: Record<string, string>; skeleton: Skeleton; sheets: Record<string, Sheet>; coats?: Record<string, string>; patterns?: Record<string, string> } } }
 const bytes = (b: string) => Uint8Array.from(atob(b), c => c.charCodeAt(0))
 export class RigLibrary {
   private views = new Map<string, Promise<View>>()

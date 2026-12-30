@@ -14,7 +14,7 @@ Pushing to `main` checks the artwork, builds the site and publishes it with GitH
 | Folder | What it does |
 | --- | --- |
 | `src/character` | Rig loading, skeleton and gait, drawing one cat, the saved-cat file format |
-| `src/coat` | Coat atlas, brushes, undo, ready-made coats. No knowledge of animation |
+| `src/coat` | Coat atlas, the five colour layers, brushes, undo, ready-made coats. No knowledge of animation |
 | `src/world` | The 25 x 35 clearing and its stand-in scenery |
 | `src/lab` | Skeleton and paw overlays for the Inspect screen |
 | `src/input.ts` | Local input only |
@@ -30,7 +30,13 @@ Pushing to `main` checks the artwork, builds the site and publishes it with GitH
     npm run standalone # one self-contained HTML file in standalone/
     npm run verify     # needs Chrome; set CHROME to its path
 
-`verify` marks places on the coat, then reads the rendered pixels back in all eight directions while the cat walks, runs and sits. Marks turned edge-on to the viewer are skipped. It also checks paw sliding, undo, saving, and export and import.
+`verify` marks places on the coat, then reads the rendered pixels back in all eight directions while the cat walks, runs and sits. Marks turned edge-on to the viewer are skipped. It also checks paw sliding, undo, the order and saving of the coat layers, and export and import.
+
+## Coat layers
+
+From the bottom up: base, second, third, unders, markings, then the player's own painting. `src/coat/look.ts` lays them down. The base is a plain colour or a ready-made coat; every other layer is one pattern in one colour.
+
+Patterns are described in `tools/patterns.ts`. `npm run patterns` draws them to `public/cat/patterns` as grey images on the coat map: white where the colour goes, black where it does not. A 2048 x 1024 image is used on both sides of the cat, a 2048 x 2048 one has its own right side. A hand-drawn image in the same form can replace any of them; running the command again would overwrite it. Do not rename or remove a pattern that saved cats may be wearing.
 
 ## Tuning
 
