@@ -37,8 +37,9 @@ export class RigLibrary {
       if (kept) { img.src = 'data:image/webp;base64,' + kept; await img.decode() } else { const r = await fetch(this.base + 'eye.webp'); if (!r.ok) throw new Error(`Could not load the eyes (${r.status})`); const u = URL.createObjectURL(await r.blob()); img.src = u; await img.decode(); URL.revokeObjectURL(u) }
       const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')!; g.drawImage(img, 0, 0); return g.getImageData(0, 0, 256, 256).data })())
   }
-  view(face: string, pose: string, dir: string): Promise<View> {
-    const id = `${face}-${pose}-${dir}`; let v = this.views.get(id)
+  /** A short or long muzzle has its own sheet, and a rig file that holds only the parts of the face. */
+  view(age: string, muzzle: string, pose: string, dir: string): Promise<View> {
+    const plain = `${age}-${pose}-${dir}`, id = muzzle === 'normal' ? plain : `${age}-${muzzle}-${pose}-${dir}`; let v = this.views.get(id)
     if (!v) {
       const tex = async (k: string) => { // fetched as data, so it also works inside sandboxed pages
         const kept = window.__cat?.art[`${id}.${k}`]; const img = new Image()
@@ -47,7 +48,8 @@ export class RigLibrary {
         const url = URL.createObjectURL(await r.blob()); img.src = url; await img.decode(); URL.revokeObjectURL(url) }
         return new Texture({ source: new ImageSource({ resource: img, autoGenerateMipmaps: true, mipmapFilter: 'linear' }) })
       }
-      const mesh: Promise<RigFile> = window.__cat ? Promise.resolve(JSON.parse(strFromU8(unzlibSync(bytes(window.__cat.rig[id]))))) : fetch(`${this.base}rig/${id}.json`).then(r => r.json())
+      const file = async (n: string): Promise<RigFile> => { if (window.__cat) return JSON.parse(strFromU8(unzlibSync(bytes(window.__cat.rig[n])))); const r = await fetch(`${this.base}rig/${n}.json`); if (!r.ok) throw new Error(`Could not load ${n} (${r.status})`); return r.json() }
+      const mesh = id === plain ? file(id) : Promise.all([file(plain), file(id)]).then(([a, b]) => ({ ...a, parts: a.parts.map(p => b.parts.find(q => q.name === p.name) ?? p) }))
       v = Promise.all([mesh, tex('shape'), tex('ink')]).then(([rig, shape, ink]) => ({ rig, sheet: this.sheets[id], shape, ink }))
       this.views.set(id, v)
     }

@@ -1,4 +1,4 @@
-import { type Body, type Age, type Tail } from '../character/body'
+import { type Body, type Age, type Muzzle, type Tail } from '../character/body'
 import { hex, type RGB } from './Coat'
 import { LAYERS, plain, type LayerName, type Look } from './look'
 
@@ -52,7 +52,9 @@ export function randomLook(): Look {
   const look = plain(hex(base), skin), spare: Record<LayerName, string> = { second: GINGER, third: BLACK, unders: WHITE, markings: CHOCOLATE }
   for (const l of LAYERS) { const [pattern, colour] = on[l] ?? ['', spare[l]]; look[l] = { pattern, colour: hex(colour) } }
   const [skins, eyes] = SUITS[main || base], bare = any(skins), whiteFace = !!on.unders && /^(blaze|half|van)$/.test(on.unders[0]), pink = hex(any([SHELL, PINK, ROSE]))
-  const body: Body = { age: odds<Age>({ adult: 6, kitten: 4 }), tail: odds<Tail>({ normal: 6, long: 3, short: 1 }), eyes: hex(blue ? any([SKY, SAPPHIRE]) : any(eyes)), pupil: 0.2 + Math.random() * 0.6 }
+  // flat faces go with plain, smoky and pointed coats, as in Persians
+  const muzzle = odds<Muzzle>(kind === 'pointed' || kind === 'plain' || kind === 'smoke' ? { normal: 7, short: 2 } : kind === 'spotted' ? { normal: 1, short: 0 } : { normal: 10, short: 1 })
+  const body: Body = { muzzle, age: odds<Age>({ adult: 6, kitten: 4 }), tail: odds<Tail>({ normal: 6, long: 3, short: 1 }), eyes: hex(blue ? any([SKY, SAPPHIRE]) : any(eyes)), pupil: 0.2 + Math.random() * 0.6 }
   const ears: RGB = hex(main || base === BLACK || base === CHARCOAL || base === BLUE || base === CHOCOLATE ? bare : any(skins)), soft: RGB = bare === SLATE && ears.join() === hex(SLATE).join() ? hex(MAUVE) : ears
   return { ...look, ears: soft, nose: whiteFace ? pink : hex(bare), body }
 }

@@ -5,7 +5,7 @@
 //   node tools/bake.ts --coats    converts the coats in source/cat-model/coats to the game's coat map
 import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { build, project, FACE, DIRS, COAT, PITCH, clamp, sstep, type Mesh, type Posed } from './model.ts'
+import { build, project, FACE, DIRS, COAT, PITCH, clamp, sstep, type Mesh, type Posed, MUZZLES } from './model.ts'
 
 const ART = 1024, SCALE = 6, OX = 512, OY = 800, SKIRT = 14
 const only = process.argv.find(a => a.startsWith('--only='))?.slice(7), wantArt = process.argv.includes('--art')
@@ -60,6 +60,7 @@ function easing(G: Posed, reg: ReturnType<typeof regions>, deg: number, mid: num
     return (v: Vtx) => { let best = 1e18, d = v.d; for (let q = 0; q < L.length - 1; q++) { const [a, b] = [L[q], L[q + 1]], e = [b[0] - a[0], b[1] - a[1], (b[2] - a[2]) * D], p = [v.x - a[0], v.y - a[1], (v.d - a[2]) * D], t = Math.min(q === L.length - 2 ? 1.6 : 1, Math.max(0, (p[0] * e[0] + p[1] * e[1] + p[2] * e[2]) / (e[0] ** 2 + e[1] ** 2 + e[2] ** 2 || 1))), r = (p[0] - e[0] * t) ** 2 + (p[1] - e[1] * t) ** 2 + (p[2] - e[2] * t) ** 2; if (r < best) { best = r; d = a[2] + (b[2] - a[2]) * t } }
       return v.d + (d - v.d) * k } }
 }
+let PROFILE = false // drawn from the side, where the line under the jaw runs on down the throat
 let FRONT = 0 // sign of the projected area of a triangle that faces the viewer
 
 const NEAR = new Float32Array(ART * ART) // depth of the nearest skin at each pixel, for the whole cat
@@ -72,6 +73,8 @@ const spot = (v: Vtx) => Math.round(v.x * 20) + ',' + Math.round(v.y * 20) + ','
 function whole(V: Vtx[], T: number[][]) { const n = new Map<string, number>(); for (const t of T) if (area(V, t[0], t[1], t[2]) * FRONT > 0.02) for (let k = 0; k < 3; k++) { const q = link(spot(V[t[k]]), spot(V[t[(k + 1) % 3]])); n.set(q, (n.get(q) ?? 0) + 1) } WHOLE = new Set([...n].filter(e => e[1] > 1).map(e => e[0])); NEAR.fill(-1e9); for (const t of T) if (area(V, t[0], t[1], t[2]) * FRONT > 0.02) cover(V, t, (i, d) => (NEAR[i] = Math.max(NEAR[i], d))) }
 const EAR: P2[] = [[491, 172], [499, 152], [510, 137], [528, 121], [552, 106], [580, 98], [610, 97], [634, 107], [648, 126], [655, 148], [656, 175], [653, 200], [643, 225], [627, 246], [610, 256], [588, 257], [560, 249], [535, 234], [514, 213], [499, 191]]
 const inEar = (p: Vtx) => { const y = Math.min(p.v, COAT - p.v); let odd = false; EAR.forEach(([x1, y1], i) => { const [x2, y2] = EAR[(i + 1) % EAR.length]; if (y1 > y !== y2 > y && p.u < x1 + ((y - y1) / (y2 - y1)) * (x2 - x1)) odd = !odd }); return odd } // on the coat map, inside the hollow of either ear
+let LEVELS: string[] = [] // the parts, from the back to the front
+const TOP = new Int8Array(ART * ART) // which of them the nearest skin belongs to, at each pixel
 let UNDER: string[] = [] // ears drawn before the head
 function part(name: string, V: Vtx[], T: number[][], skirted = true): M {
   const live = T.filter(t => area(V, t[0], t[1], t[2]) * FRONT > 0.02).sort((a, b) => V[a[0]].d + V[a[1]].d + V[a[2]].d - V[b[0]].d - V[b[1]].d - V[b[2]].d)
@@ -84,16 +87,20 @@ function part(name: string, V: Vtx[], T: number[][], skirted = true): M {
   const ext = new Map<string, number>(); for (const [k, o] of out) { const l = Math.hypot(o.nx, o.ny); if (l < 0.05) continue; const s = V[o.i]; ext.set(k, all.length); all.push({ ...s, x: s.x + (o.nx / l) * SKIRT, y: s.y + (o.ny / l) * SKIRT }) }
   // An ear's edge that is itself behind other skin (the hollow, seen from the back) has no outline to carry.
   const behind = (a: number, b: number) => (name.startsWith('ear') || inEar(V[a]) || inEar(V[b])) && [0.25, 0.5, 0.75].every(t => NEAR[Math.round(V[a].y + (V[b].y - V[a].y) * t) * ART + Math.round(V[a].x + (V[b].x - V[a].x) * t)] > V[a].d + (V[b].d - V[a].d) * t + 2)
-  const sk: number[][] = []; for (const [a, b] of edges) { if (behind(a, b)) continue; const p = ext.get(key(a)), q = ext.get(key(b)); if (p === undefined || q === undefined) continue; sk.push([a, p, b], [b, p, q]) }
+  const sk: number[][] = []; for (const [a, b] of edges) { if (behind(a, b)) continue
+    const p = ext.get(key(a)), q = ext.get(key(b)); if (p === undefined || q === undefined) continue; sk.push([a, p, b], [b, p, q]) }
   // Where an ear fades into the head, whatever lies hidden behind the skin there would shine through. Drop those pieces.
-  const buried = (t: number[], most: number, head = false) => { if (!head && !t.some(i => all[i].thin)) return false; let any = 0, under = 0; cover(all, t, (i, d) => { any++; if (head ? NEAR[i] > -1e8 : NEAR[i] > d + 5) under++ }); return any > 0 && under / any > most }
+  const buried = (t: number[], most: number, head = false, any0 = false) => { if (!head && !any0 && !t.some(i => all[i].thin)) return false; let any = 0, under = 0; cover(all, t, (i, d) => { any++; if (head ? NEAR[i] > -1e8 : NEAR[i] > d + 5) under++ }); return any > 0 && under / any > most }
   // Skin in the fold of an ear faces just away from here, and comes into view when the cat looks round. It goes underneath everything else.
   const fold = T.filter(t => /^(ear|head)/.test(name) && t.every(i => V[i].thin && !inEar(V[i]) && (name !== 'head' || V[i].fade > 0.99)) && area(V, t[0], t[1], t[2]) * FRONT <= 0.02 && V[t[0]].nz + V[t[1]].nz + V[t[2]].nz > -2.6 && !(name === 'head' && UNDER.includes(V[t[0]].v < COAT / 2 ? 'earL' : 'earR') && buried(t, 0.2)))
-  // The underside of each paw is hidden while the cat stands, and shows when a paw is lifted.
-  if (name.startsWith('leg')) { const leg = name.slice(3), sole = (i: number) => (V[i].w[leg + 2] ?? 0) + (V[i].w[leg + 3] ?? 0) > 0.6 && V[i].fade > 0.99; fold.push(...T.filter(t => t.every(sole) && area(V, t[0], t[1], t[2]) * FRONT <= 0.02)) }
-  const keep = fold.concat(live.filter(t => !(t.some(i => all[i].fade < 0.99) && t.some(i => inEar(all[i])) && buried(t, 0.5)))), rim = sk.filter(t => !t.some(i => all[i].neck) && !(name === 'head' && !t.some(i => all[i].thin) ? !(t.reduce((s, i) => s + (i >= V.length ? all[i].y : -all[i].y) * (t.filter(j => (j >= V.length) === (i >= V.length)).length === 2 ? 0.5 : 1), 0) < -SKIRT * 0.5) && buried(t, 0.4, true) : name === 'head' && UNDER.includes(all[t[0]].v < COAT / 2 ? 'earL' : 'earR') ? buried(t, 0.3, true) : buried(t, t.some(i => inEar(all[i])) ? 0.3 : 0.75)))
+  // Skin that faces away while the cat stands comes into view when it runs: the far side of a shoulder, the soles, the throat. It lies underneath, so nothing tears open.
+  const solid = new Uint8Array(ART * ART), mine = LEVELS.indexOf(name), shows = (t: number[]) => { let n = 0, bare = 0; cover(V, t, i => { n++; if (!solid[i] && TOP[i] < mine) bare++ }); return bare > n * 0.04 }; for (const t of live) if (t.every(i => V[i].fade > 0.99)) cover(V, t, i => (solid[i] = 1))
+  if (!name.startsWith('ear')) fold.push(...T.filter(t => !t.some(i => V[i].thin) && !shows(t) && area(V, t[0], t[1], t[2]) * FRONT <= 0.02).sort((a, b) => V[a[0]].d + V[a[1]].d + V[a[2]].d - V[b[0]].d - V[b[1]].d - V[b[2]].d))
+  const keep = fold.concat(live.filter(t => !(t.some(i => all[i].fade < 0.99) && t.some(i => inEar(all[i])) && buried(t, 0.5)))), rim = sk.filter(t => !(t.some(i => all[i].neck) && (!PROFILE || buried(t, 0.4, true))) && !(name === 'torso' && buried(t, 0.6, false, true)) && !(name === 'head' && !t.some(i => all[i].thin) ? !(t.reduce((s, i) => s + (i >= V.length ? all[i].y : -all[i].y) * (t.filter(j => (j >= V.length) === (i >= V.length)).length === 2 ? 0.5 : 1), 0) < -SKIRT * 0.5) && buried(t, 0.4, true) : name === 'head' && UNDER.includes(all[t[0]].v < COAT / 2 ? 'earL' : 'earR') ? buried(t, 0.3, true) : buried(t, t.some(i => inEar(all[i])) ? 0.3 : 0.75)))
   const used = new Map<number, number>(), v: Vtx[] = [], re = (i: number) => { let k = used.get(i); if (k === undefined) { used.set(i, (k = v.length)); v.push(all[i]) } return k }
-  return { name, v, skirt: rim.flat().map(re), tris: keep.flat().map(re) }
+  // The skirt carries only ink. With fur on it too, it would show as a loose flap once the cat moves.
+  const inked = new Map<number, number>(), line = (i: number) => { let k = inked.get(i); if (k === undefined) { inked.set(i, (k = v.length)); v.push({ ...all[i], u: -1, v: -1 }) } return k }
+  return { name, v, tris: keep.flat().map(re), skirt: rim.flat().map(line) }
 }
 function overlay(name: string, box: number[], depth: number, bone: string): M { // flat grid carrying ink only
   const v: Vtx[] = [], t: number[] = [], n = 4
@@ -155,8 +162,8 @@ function drawPart(m: M, far: boolean, shape: SKRSContext2D, ink: SKRSContext2D) 
   for (let i = 0; i < n; i++) { if (done[i] || !bare(i)) continue; const gap = [i]; done[i] = 1; for (let h = 0; h < gap.length; h++) for (const d of [-1, 1, -ART, ART, 1 - ART, ART - 1, -1 - ART, ART + 1]) { const j = gap[h] + d; if (j >= 0 && j < n && !done[j] && bare(j)) { done[j] = 1; gap.push(j) } }
     if (gap.length > 90) continue
     const X = gap.map(j => j % ART), Y = gap.map(j => Math.floor(j / ART)), [x0, x1, y0, y1] = [Math.min(...X) - 2, Math.max(...X) + 3, Math.min(...Y) - 2, Math.max(...Y) + 3]; let near = m.v[0], best = 1e9; for (let k = 0; k < base; k++) { const v = m.v[k], d = Math.hypot(v.x - (x0 + x1) / 2, v.y - (y0 + y1) / 2); if (d < best) { best = d; near = v } }
-    if (near.thin || near.neck || best > 24) continue
-    const a = m.v.length; for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) m.v.push({ ...near, x, y }); m.skirt.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); mesh.fillRect(x0, y0, x1 - x0, y1 - y0) }
+    if (near.thin || near.neck || best > 24 || (m.name === 'torso' && NEAR[Math.round((y0 + y1) / 2) * ART + Math.round((x0 + x1) / 2)] > near.d + 5)) continue
+    const a = m.v.length; for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) { let o = near, e = 1e9; for (let k = 0; k < base; k++) { const q = m.v[k], d = Math.hypot(q.x - x, q.y - y); if (d < e) { e = d; o = q } } m.v.push({ ...o, x, y, u: -1, v: -1 }) } m.skirt.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); mesh.fillRect(x0, y0, x1 - x0, y1 - y0) }
   ink.globalCompositeOperation = 'destination-in'; ink.drawImage(mesh.canvas, 0, 0); ink.globalCompositeOperation = 'source-over'
   shape.drawImage(mesh.canvas, 0, 0); shape.globalCompositeOperation = 'source-over' // never paint where there is no mesh to carry it
 }
@@ -285,26 +292,31 @@ mkdirSync('public/cat/rig', { recursive: true })
 const cfg: any = { art: ART, scale: SCALE, origin: [OX, OY], pitch: PITCH, coat: COAT, dirs: DIRS, coats: COATS, faces: { kitten: 'Kitten', adult: 'Adult' }, poses: {} }
 { const c = createCanvas(256, 256).getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(await loadImage('source/cat-model/Eyes_Green.jpg'), 0, 0, 256, 256); writeFileSync('public/cat/eye.webp', c.canvas.toBuffer('image/webp', 92)) }
 const rest = build('stand'); cfg.outlines = outlines(rest.body); if (Object.keys(cfg.outlines).length !== 2) throw new Error('Coat map: expected a left and a right side')
-for (const face of Object.keys(cfg.faces)) for (const pose of ['stand', 'sit']) {
-  const reg = regions(build('stand', face).body), G = build(pose, face), names = G.bones.map(b => b.name), id = `${face}-${pose}`; cfg.poses[id] = { bones: G.bones }
+// A short or long muzzle has its own drawings of the face. The rest of the cat is shared with the normal one.
+const FACE_PARTS = ['head', 'eyes', 'lash', 'blink', 'whiskers']; cfg.muzzles = Object.keys(MUZZLES).filter(m => m !== 'normal')
+for (const age of Object.keys(cfg.faces)) for (const muzzle of ['normal', ...cfg.muzzles]) for (const pose of ['stand', 'sit']) {
+  const plain = muzzle === 'normal', face = plain ? age : `${age}-${muzzle}`
+  const reg = regions(build('stand', age, muzzle).body), G = build(pose, age, muzzle), names = G.bones.map(b => b.name), id = `${face}-${pose}`; if (plain) cfg.poses[id] = { bones: G.bones }
   for (const dir of Object.keys(DIRS)) {
     if (only && only !== `${id}-${dir}`) continue
-    const deg = DIRS[dir], V = place(G.body, deg)
+    PROFILE = dir === 'E'; const deg = DIRS[dir], V = place(G.body, deg)
     // seen from the front the chest hangs forward and would be a dark band above the legs, and from behind the raised tail shows only its underside. Light them more softly
     const soft = dir === 'S' ? 1 : dir === 'SE' ? 0.5 : dir === 'E' ? 0 : 0.8
     for (const v of V) { const k = v.ny > 0 ? soft * clamp(Object.entries(v.w).reduce((a, [b, f]) => a + ((dir === 'S' || dir === 'SE' ? /^(chest|neck|F.[01])/ : /^tail/).test(b) ? f : 0), 0)) : 0; if (k) { v.ny *= 1 - 0.8 * k; const l = Math.hypot(v.nx, v.ny, v.nz) || 1; v.nx /= l; v.ny /= l; v.nz /= l } }
     const T: number[][] = []; for (let t = 0; t < G.body.tris.length; t += 3) T.push(G.body.tris.slice(t, t + 3))
     FRONT = Math.sign(T.reduce((a, t) => a + area(V, t[0], t[1], t[2]) * Math.sign(V[t[0]].nz + V[t[1]].nz + V[t[2]].nz), 0))
     const order = ORDER[pose][dir], rank = (n: string) => order.indexOf(n), parts: M[] = [], out = `art/${face}/${pose}/${dir}`; if (wantArt) mkdirSync(out, { recursive: true })
-    const C = () => createCanvas(ART, ART).getContext('2d'), save = (n: string, k: string, c: SKRSContext2D) => writeFileSync(`${out}/${n}.${k}.png`, c.canvas.toBuffer('image/png'))
+    const C = () => createCanvas(ART, ART).getContext('2d'), save = (n: string, k: string, c: SKRSContext2D) => (plain || FACE_PARTS.includes(n)) && writeFileSync(`${out}/${n}.${k}.png`, c.canvas.toBuffer('image/png'))
     const L = { eyes: C(), lash: C(), whiskers: C() }, F = features(G, V, T.filter(t => area(V, t[0], t[1], t[2]) * FRONT > 0).flat(), deg, L)
     whole(V, T)
     const mid = middle(G, reg, deg), ease = easing(G, reg, deg, mid), onHead = (m: M) => { m.v.forEach(v => (v.ease = q => q.d + (mid - q.d) * HEAD)); return m }
-    UNDER = order.slice(0, rank('head'))
+    UNDER = order.slice(0, rank('head')); LEVELS = order; TOP.fill(99); for (const t of T) if (area(V, t[0], t[1], t[2]) * FRONT > 0.02) cover(V, t, (i, d) => { if (d > NEAR[i] - 0.01) TOP[i] = Math.max(...t.map(k => rank(reg.label[k]))) })
     for (const n of order) {
-      const far = reg.far[n], R = over(n), Q = V.map((v, i) => ({ ...v, thin: reg.far.earL[i] < 8 || reg.far.earR[i] < 8, neck: n === 'head' && reg.far.torso[i] < 22, ease: ease(i), fade: !far[i] ? 1 : rank(reg.label[i]) < rank(n) ? 1 - sstep(0.1, 0.95, far[i] / R) : pose === 'sit' || !/^(leg|tail|tip)/.test(n) ? 1 : 1 - sstep(0.75, 1, far[i] / R), ink: far[i] ? 1 - sstep(0.1, 0.7, far[i] / R) : 1 }))
+      if (!plain && n !== 'head') continue
+      const far = reg.far[n], R = over(n), Q = V.map((v, i) => ({ ...v, thin: reg.far.earL[i] < 8 || reg.far.earR[i] < 8, neck: n === 'head' && reg.far.torso[i] < 22, ease: ease(i), fade: !far[i] ? 1 : rank(reg.label[i]) < rank(n) ? 1 - sstep(0.1, 0.95, far[i] / R) : 1, ink: far[i] ? 1 - (n === 'head' && PROFILE ? sstep(0.45, 1, far[i] / R) : sstep(0.1, 0.7, far[i] / R)) : 1 }))
       if (n === 'tail' && dir === 'N') Q.forEach((v, i) => { v.fade = far[i] ? 0 : sstep(0.05, 0.55, reg.far.torso[i] / over('torso')); v.ink = sstep(0.3, 0.8, v.fade) }) // from behind, the folds where the tail turns up stay under the rump
-      const m = part(n, Q, T.filter(t => t.some(i => !far[i]) || t.every(i => far[i] < R))); parts.push(m)
+      const m = part(n, Q, T.filter(t => t.some(i => !far[i]) || t.every(i => far[i] < R))); if (n === 'tip' && pose === 'sit' && dir === 'N') m.skirt = [] // this tail points straight at the viewer, and its line would tear when it swings
+      parts.push(m)
       { const sh = C(), ink = C(); drawPart(m, n.startsWith('leg') && rank(n) < rank('torso') && dir !== 'S' && dir !== 'N', sh, ink)
         for (const t of G.toes) if (t.leg === n) { const run: P2[] = []; for (const p of t.line) { const q = project(p, deg), x = OX + q[0] * SCALE, y = OY + q[1] * SCALE; if (NEAR[Math.round(y) * ART + Math.round(x)] < q[2] * SCALE + 2.5) run.push([x, y]) }
           if (run.length < 4) continue; ink.save(); ink.globalCompositeOperation = 'source-over'; ribbon(ink, run, u => 7 * Math.sin(Math.PI * (0.05 + 0.75 * u)), `rgba(${INK},0.16)`); ribbon(ink, run, u => 2.8 * Math.min(1, u * 2.2 + 0.1), `rgba(${INK},0.85)`); ink.restore() }
@@ -317,7 +329,7 @@ for (const face of Object.keys(cfg.faces)) for (const pose of ['stand', 'sit']) 
           save('blink', 'ink', ink) } } }
       if (F.whiskers) { parts.push(onHead(overlay('whiskers', F.box, F.whiskers, 'head'))); if (wantArt) save('whiskers', 'ink', L.whiskers) }
     }
-    writeFileSync(`public/cat/rig/${id}-${dir}.json`, JSON.stringify({ face, pose, dir, parts: parts.map(p => dump(p, names)) }))
+    writeFileSync(`public/cat/rig/${id}-${dir}.json`, JSON.stringify({ face, pose, dir, parts: parts.filter(p => plain || FACE_PARTS.includes(p.name)).map(p => dump(p, names)) }))
     console.log(face, pose, dir, 'verts', parts.reduce((a, p) => a + p.v.length, 0), 'tris', parts.reduce((a, p) => a + p.tris.length / 3, 0))
   }
 }

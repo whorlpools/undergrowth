@@ -6,12 +6,15 @@ const cfg = JSON.parse(readFileSync('public/cat/skeleton.json', 'utf8')), A: num
 const checkOnly = process.argv.includes('--check'), OVER = ['lash', 'whiskers']
 const problems: string[] = [], rects: any = {}
 mkdirSync('public/cat/art', { recursive: true })
-await Promise.all(Object.keys(cfg.poses).flatMap(pose => Object.keys(cfg.dirs).map(async dir => {
-  const id = `${pose}-${dir}`, rig = JSON.parse(readFileSync(`public/cat/rig/${id}.json`, 'utf8')), items: any[] = []
+// A short or long muzzle brings its own face. Everything else comes from the normal cat's drawings.
+const kinds = Object.keys(cfg.poses).flatMap(k => { const [age, pose] = k.split('-'); return ['', ...cfg.muzzles.map((m: string) => '-' + m)].map(m => ({ base: k, pose: `${age}${m}-${pose}`, from: `art/${age}/${pose}`, own: `art/${age}${m}/${pose}` })) })
+await Promise.all(kinds.flatMap(({ base, pose, from, own }) => Object.keys(cfg.dirs).map(async dir => {
+  const id = `${pose}-${dir}`, read = (i: string) => JSON.parse(readFileSync(`public/cat/rig/${i}.json`, 'utf8')), rig = read(`${base}-${dir}`), items: any[] = [], mine = new Set<string>()
+  if (base !== pose) { const o = read(id).parts; rig.parts = rig.parts.map((p: any) => { const q = o.find((x: any) => x.name === p.name); if (q) mine.add(p.name); return q ?? p }) }
   for (const p of rig.parts) {
     const im: any = {}
     for (const k of ['shape', 'ink']) {
-      const f = `art/${pose.replace('-', '/')}/${dir}/${p.name}.${k}.png`
+      const f = `${mine.has(p.name) ? own : from}/${dir}/${p.name}.${k}.png`
       if (k === 'shape' && OVER.includes(p.name)) continue
       if (!existsSync(f)) { problems.push(`${f}: missing`); continue }
       const i = await loadImage(f)
@@ -24,7 +27,7 @@ await Promise.all(Object.keys(cfg.poses).flatMap(pose => Object.keys(cfg.dirs).m
     const cov = m.getImageData(0, 0, A, A).data
     for (const k in im) { const c = createCanvas(A, A).getContext('2d'); c.drawImage(im[k], 0, 0); const d = c.getImageData(0, 0, A, A).data
       let out = 0, any = 0, minA = 255; for (let i = 3; i < d.length; i += 4) { if (d[i] > 40) { any++; if (!cov[i]) out++ } if (d[i] < minA) minA = d[i] }
-      const f = `art/${pose.replace('-', '/')}/${dir}/${p.name}.${k}.png`
+      const f = `${mine.has(p.name) ? own : from}/${dir}/${p.name}.${k}.png`
       if (minA === 255) problems.push(`${f}: background is not transparent.`)
       if (k === 'shape' && !any) problems.push(`${f}: is empty.`)
       if (any && out / any > 0.03) problems.push(`${f}: ${out} painted pixels (${(100 * out / any).toFixed(1)}%) fall outside the mesh and would be cut off. Bring the drawing inside the template guide, or the mesh needs redoing.`) }

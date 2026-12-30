@@ -6,7 +6,7 @@ import 'pixi.js/unsafe-eval' // no runtime code generation, so strict hosts can 
 import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js'
 import { Cat, type Posed } from './character/Cat'
 import { COMPASS, RigLibrary, type Compass } from './character/rig'
-import { AGES, TAILS, type Body, type Age, type Tail } from './character/body'
+import { AGES, MUZZLES, TAILS, type Muzzle, type Body, type Age, type Tail } from './character/body'
 import { RUN, TROT, WALK } from './character/motion'
 import { deleteCat, listCats, newId, pack, saveCat, unpack, usable, type CharacterFile } from './character/store'
 import { Coat, SIZE, hex, toHex } from './coat/Coat'
@@ -161,9 +161,9 @@ const swatches = () => (slot !== 'body' ? FURS : part === 'eyes' ? EYES : SKINS)
 function coatPanel(p: HTMLElement) {
   const chip = (key: string, name: string, sheet: string, i: number, n: number) => `<button data-fur="${key}" aria-pressed="false"><i style="background-image:url(${sheet});background-size:${n * 100}% 100%;background-position:${(100 * i) / (n - 1)}% 0"></i>${name}</button>`
   const drawn = picture(FILES, 'patterns', 'thumbs'), ready = picture(FILES, 'coats', 'thumbs'), one = (k: string, name: string) => chip(k, name, drawn, pictures.indexOf(k), pictures.length)
-  const body = slot === 'body', set = (kind: 'age' | 'tail', name: string, all: [string, string][]) => `<div class="set" role="group" aria-label="${name}"><small>${name}</small>${all.map(([k, n]) => `<button data-${kind}="${k}">${n}</button>`).join('')}</div>`
+  const body = slot === 'body', set = (kind: 'age' | 'muzzle' | 'tail', name: string, all: [string, string][]) => `<div class="set" role="group" aria-label="${name}"><small>${name}</small>${all.map(([k, n]) => `<button data-${kind}="${k}">${n}</button>`).join('')}</div>`
   p.innerHTML = `<div class="row fill tabs" role="group" aria-label="What to change">${TABS.map(([k, n]) => `<button class="tool" data-slot="${k}" aria-pressed="${k === slot}">${k === 'body' ? icon(I.cat) : '<i></i>'}${n}</button>`).join('')}</div>
-    ${body ? `<div class="row sets">${set('age', 'Age', Object.entries(AGES).map(([k, f]) => [k, f.name]))}${set('tail', 'Tail', Object.keys(TAILS).map(k => [k, k[0].toUpperCase() + k.slice(1)]))}</div>
+    ${body ? `<div class="row sets">${set('age', 'Age', Object.entries(AGES).map(([k, f]) => [k, f.name]))}${set('muzzle', 'Muzzle', Object.entries(MUZZLES))}${set('tail', 'Tail', Object.keys(TAILS).map(k => [k, k[0].toUpperCase() + k.slice(1)]))}</div>
     <div class="row fill parts" role="group" aria-label="Which colour">${(['eyes', 'ears', 'nose'] as const).map(k => `<button data-part="${k}" aria-pressed="${k === part}"><i></i>${{ eyes: 'Eyes', ears: 'Inner ears', nose: 'Nose' }[k]}</button>`).join('')}</div>`
       : `<div class="row scroll chips" role="group" aria-label="Pattern">${slot === 'base' ? one('', 'Plain') + SK.coats.map(([k, name], i) => chip(k, name, ready, i, SK.coats.length)).join('') : one('', 'None') + choices(slot as LayerName).map(([k, name]) => one(k, name)).join('')}</div>`}
     <div class="row scroll"><input type="color" id="dye" aria-label="Colour">${swatches().map(c => `<button class="sw" style="background:${c}" data-dye="${c}" aria-label="Colour ${c}"></button>`).join('')}</div>
@@ -175,7 +175,7 @@ function syncCoat() { // updates in place, so the rows keep their scroll positio
   const k = coat.look, dye = $<HTMLInputElement>('#dye'); if (!dye) return
   document.querySelectorAll<HTMLElement>('[data-slot]').forEach(b => { const s = b.dataset.slot as Slot, dot = b.querySelector('i'); if (!dot || s === 'body') return; const none = s === 'base' ? !!k.skin : !k[s].pattern; dot.classList.toggle('none', none); dot.style.background = none ? '' : toHex(s === 'base' ? k.base : k[s].colour) })
   document.querySelectorAll<HTMLElement>('[data-fur]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.fur === chosen())))
-  const press = (n: 'age' | 'tail') => document.querySelectorAll<HTMLElement>(`[data-${n}]`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset[n] === k.body[n]))); press('age'); press('tail')
+  const press = (n: 'age' | 'muzzle' | 'tail') => document.querySelectorAll<HTMLElement>(`[data-${n}]`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset[n] === k.body[n]))); press('age'); press('muzzle'); press('tail')
   document.querySelectorAll<HTMLElement>('[data-part]').forEach(b => { const n = b.dataset.part as typeof part; b.setAttribute('aria-pressed', String(n === part)); b.querySelector('i')!.style.background = toHex(n === 'eyes' ? k.body.eyes : k[n] ?? PINK) })
   const pupil = $<HTMLInputElement>('#pupil'); if (pupil && !mixing) pupil.value = String(Math.round(k.body.pupil * 100))
   const c = tint(), off = slot === 'body' ? part !== 'eyes' && !k[part] : slot === 'base' ? !!k.skin : !k[slot].pattern; dye.value = c; document.querySelectorAll<HTMLElement>('[data-dye]').forEach(b => b.setAttribute('aria-pressed', String(!off && b.dataset.dye === c)))
@@ -234,7 +234,7 @@ $('#panel').addEventListener('click', e => {
   const b = (e.target as HTMLElement).closest('button'); if (!b) return; const d = b.dataset; settle()
   if (d.tool) { tool = d.tool as Tool; panel() } else if (d.slot) { slot = d.slot as Slot; panel() } else if (d.fur !== undefined) void wear(d.fur); else if (d.dye) dye(d.dye)
   else if (d.c) setColour(d.c)
-  else if (d.tail) void change(shaped({ tail: d.tail as Tail })); else if (d.age) void change(shaped({ age: d.age as Age, pupil: AGES[d.age as Age].pupil })); else if (d.part) { part = d.part as typeof part; panel() }
+  else if (d.muzzle) void change(shaped({ muzzle: d.muzzle as Muzzle })); else if (d.tail) void change(shaped({ tail: d.tail as Tail })); else if (d.age) void change(shaped({ age: d.age as Age, pupil: AGES[d.age as Age].pupil })); else if (d.part) { part = d.part as typeof part; panel() }
   else if (d.gait) { gait = d.gait as typeof gait; document.querySelectorAll<HTMLElement>('[data-gait]').forEach(q => q.setAttribute('aria-pressed', String(q === b))); if (mode === 'inspect' && gait === 'sit') show.ground = show.ground && true; if (flat) { flat = false; map.visible = false; rig.visible = true; panel() } layout() }
   else if (d.show) { const k = d.show as keyof typeof show; show[k] = !show[k]; b.setAttribute('aria-pressed', String(show[k])) }
   else if (b.id === 'undo') coat.undo(); else if (b.id === 'redo') coat.redo()
@@ -300,7 +300,7 @@ app.ticker.add(t => {
 })
 
 // ------------------------------------------------------------------ start
-await Promise.all([lib.view('adult', 'stand', 'SE'), Promise.race([document.fonts.ready, new Promise(ok => setTimeout(ok, 1500))])])
+await Promise.all([lib.view('adult', 'normal', 'stand', 'SE'), Promise.race([document.fonts.ready, new Promise(ok => setTimeout(ok, 1500))])])
 let back: CharacterFile | undefined
 try { const all = await soon(listCats()); let lastId: string | null = null; try { lastId = localStorage.getItem('undergrowth-last') } catch { /* private mode */ } const fits = all.filter(usable); back = fits.find(c => c.id === lastId) ?? fits[0] } catch { /* storage blocked */ }
 try { if (!back) throw 0; const c = await unpack(back); id = c.id; catName = c.name; await coat.replace(c.paint, c.look, false); status('Saved on this device') } catch { await coat.replace(null, starter(), false); status('Not saved yet') }

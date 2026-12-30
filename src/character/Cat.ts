@@ -21,7 +21,7 @@ void main() {
   vec4 s = texture(uShape, vArt), k = texture(uInk, vArt);
   vec3 c = mix(texture(uCoat, vCoat).rgb, texture(uEye, clamp(vCoat - vec2(2.0, 0.0), 0.0, 1.0)).rgb, step(1.5, vCoat.x)); // coordinates past 1.5 mean the eye picture
   if (uMode > 0.5) { vec2 g = floor(vCoat * 64.0); float q = mod(g.x + g.y, 2.0); c = mix(vec3(vCoat, 0.35), vec3(1.0), q * 0.45); }
-  vec4 o = vec4(c * s.rgb, s.a);
+  vec4 o = vec4(c * s.rgb, s.a) * step(-0.0001, vCoat.x); // below 0 means a piece that carries only ink
   finalColor = k + o * (1.0 - k.a);
 }`
 
@@ -67,11 +67,11 @@ export class Cat {
   get facing() { return this.want }
   get mirrored() { return !!MIRROR[this.dir] }
 
-  preload(pose = 'stand') { return Promise.all(Object.keys(this.lib.skeleton.dirs).map(d => this.build(this.looks.age, pose, d))) }
+  preload(pose = 'stand') { return Promise.all(Object.keys(this.lib.skeleton.dirs).map(d => this.build(this.looks.age, this.looks.muzzle, pose, d))) }
 
-  private async build(face: string, pose: string, dir: string) {
-    const id = `${face}-${pose}-${dir}`, had = this.built.get(id); if (had) return had
-    const view = await this.lib.view(face, pose, dir), again = this.built.get(id); if (again) return again
+  private async build(age: string, muzzle: string, pose: string, dir: string) {
+    const id = `${age}-${muzzle}-${pose}-${dir}`, had = this.built.get(id); if (had) return had
+    const view = await this.lib.view(age, muzzle, pose, dir), again = this.built.get(id); if (again) return again
     const parts = view.rig.parts, n = parts.reduce((a, p) => a + p.x.length, 0), C = this.lib.skeleton.coat, A = this.lib.skeleton
     const pos = new Float32Array(n * 2), rest = new Float32Array(n * 3), art = new Float32Array(n * 2), coat = new Float32Array(n * 2), uv = new Float32Array(n * 2), fade = new Float32Array(n), bi = new Uint8Array(n * 4), bw = new Float32Array(n * 4)
     let lid: Built['lid']; const paint: number[] = [], all: number[] = [], ranges: Built['ranges'] = []; let o = 0
@@ -105,10 +105,10 @@ export class Cat {
   }
 
   refresh() {
-    const dir = MIRROR[this.dir] ?? this.dir, face = this.looks.age, id = `${face}-${this.motion.pose}-${dir}`
+    const dir = MIRROR[this.dir] ?? this.dir, { age, muzzle } = this.looks, id = `${age}-${muzzle}-${this.motion.pose}-${dir}`
     this.wanted = id
     const b = this.built.get(id)
-    if (b) this.show(b); else void this.build(face, this.motion.pose, dir).then(x => { if (this.wanted === id) { this.show(x); this.skin(x) } })
+    if (b) this.show(b); else void this.build(age, muzzle, this.motion.pose, dir).then(x => { if (this.wanted === id) { this.show(x); this.skin(x) } })
     if (this.current) this.skin(this.current)
   }
   private show(b: Built) { if (this.current !== b) { if (this.current) { this.current.mesh.visible = false; if (this.current.wire) this.current.wire.visible = false } b.mesh.visible = true; this.current = b } }
