@@ -70,6 +70,8 @@ function cover(V: Vtx[], t: number[], f: (i: number, d: number) => void) {
 let WHOLE = new Set<string>() // edges in the middle of the whole skin as seen from here. A part that ends at one was cut there, so it has no outline
 const spot = (v: Vtx) => Math.round(v.x * 20) + ',' + Math.round(v.y * 20) + ',' + Math.round(v.d * 4), link = (a: string, b: string) => (a < b ? a + '|' + b : b + '|' + a)
 function whole(V: Vtx[], T: number[][]) { const n = new Map<string, number>(); for (const t of T) if (area(V, t[0], t[1], t[2]) * FRONT > 0.02) for (let k = 0; k < 3; k++) { const q = link(spot(V[t[k]]), spot(V[t[(k + 1) % 3]])); n.set(q, (n.get(q) ?? 0) + 1) } WHOLE = new Set([...n].filter(e => e[1] > 1).map(e => e[0])); NEAR.fill(-1e9); for (const t of T) if (area(V, t[0], t[1], t[2]) * FRONT > 0.02) cover(V, t, (i, d) => (NEAR[i] = Math.max(NEAR[i], d))) }
+const EAR: P2[] = [[491, 172], [499, 152], [510, 137], [528, 121], [552, 106], [580, 98], [610, 97], [634, 107], [648, 126], [655, 148], [656, 175], [653, 200], [643, 225], [627, 246], [610, 256], [588, 257], [560, 249], [535, 234], [514, 213], [499, 191]]
+const inEar = (p: Vtx) => { const y = Math.min(p.v, COAT - p.v); let odd = false; EAR.forEach(([x1, y1], i) => { const [x2, y2] = EAR[(i + 1) % EAR.length]; if (y1 > y !== y2 > y && p.u < x1 + ((y - y1) / (y2 - y1)) * (x2 - x1)) odd = !odd }); return odd } // on the coat map, inside the hollow of either ear
 function part(name: string, V: Vtx[], T: number[][], skirted = true): M {
   const live = T.filter(t => area(V, t[0], t[1], t[2]) * FRONT > 0.02).sort((a, b) => V[a[0]].d + V[a[1]].d + V[a[2]].d - V[b[0]].d - V[b[1]].d - V[b[2]].d)
   // weld by position to find true boundary edges, then extrude a skirt so outlines have mesh under them
@@ -79,10 +81,14 @@ function part(name: string, V: Vtx[], T: number[][], skirted = true): M {
   const out = new Map<string, { i: number; nx: number; ny: number }>(), edges = skirted ? [...E].filter(([q, e]) => e[2] === 1 && !WHOLE.has(q)).map(e => e[1]) : []
   for (const [a, b] of edges) { const dx = V[b].x - V[a].x, dy = V[b].y - V[a].y, l = Math.hypot(dx, dy) || 1; for (const i of [a, b]) { const k = key(i), o = out.get(k) ?? { i, nx: 0, ny: 0 }; o.nx += (FRONT * dy) / l; o.ny -= (FRONT * dx) / l; out.set(k, o) } }
   const ext = new Map<string, number>(); for (const [k, o] of out) { const l = Math.hypot(o.nx, o.ny); if (l < 0.05) continue; const s = V[o.i]; ext.set(k, all.length); all.push({ ...s, x: s.x + (o.nx / l) * SKIRT, y: s.y + (o.ny / l) * SKIRT }) }
-  const sk: number[][] = []; for (const [a, b] of edges) { const p = ext.get(key(a)), q = ext.get(key(b)); if (p === undefined || q === undefined) continue; sk.push([a, p, b], [b, p, q]) }
+  // An ear's edge that is itself behind other skin (the hollow, seen from the back) has no outline to carry.
+  const behind = (a: number, b: number) => (name.startsWith('ear') || inEar(V[a]) || inEar(V[b])) && [0.25, 0.5, 0.75].every(t => NEAR[Math.round(V[a].y + (V[b].y - V[a].y) * t) * ART + Math.round(V[a].x + (V[b].x - V[a].x) * t)] > V[a].d + (V[b].d - V[a].d) * t + 2)
+  const sk: number[][] = []; for (const [a, b] of edges) { if (behind(a, b)) continue; const p = ext.get(key(a)), q = ext.get(key(b)); if (p === undefined || q === undefined) continue; sk.push([a, p, b], [b, p, q]) }
   // Where an ear fades into the head, whatever lies hidden behind the skin there would shine through. Drop those pieces.
   const buried = (t: number[], most: number, head = false) => { if (!head && !t.some(i => all[i].thin)) return false; let any = 0, under = 0; cover(all, t, (i, d) => { any++; if (head ? NEAR[i] > -1e8 : NEAR[i] > d + 5) under++ }); return any > 0 && under / any > most }
-  const keep = live.filter(t => !buried(t, 0.95)), rim = sk.filter(t => !t.some(i => all[i].neck) && !(name === 'head' && !t.some(i => all[i].thin) ? buried(t, 0.4, true) : buried(t, 0.75)))
+  // Skin in the fold of an ear faces just away from here, and comes into view when the cat looks round. It goes underneath everything else.
+  const fold = T.filter(t => /^(ear|head)/.test(name) && t.every(i => V[i].thin && !inEar(V[i]) && (name !== 'head' || V[i].fade > 0.99)) && area(V, t[0], t[1], t[2]) * FRONT <= 0.02 && V[t[0]].nz + V[t[1]].nz + V[t[2]].nz > -2.6)
+  const keep = fold.concat(live.filter(t => !(t.some(i => all[i].fade < 0.99) && t.some(i => inEar(all[i])) && buried(t, 0.5)))), rim = sk.filter(t => !t.some(i => all[i].neck) && !(name === 'head' && !t.some(i => all[i].thin) ? buried(t, 0.4, true) : buried(t, t.some(i => inEar(all[i])) ? 0.3 : 0.75)))
   const used = new Map<number, number>(), v: Vtx[] = [], re = (i: number) => { let k = used.get(i); if (k === undefined) { used.set(i, (k = v.length)); v.push(all[i]) } return k }
   return { name, v, skirt: rim.flat().map(re), tris: keep.flat().map(re) }
 }
@@ -187,7 +193,6 @@ function outlines(m: Mesh) {
 
 const COATS: [string, string][] = [['GingerTabby', 'Ginger tabby'], ['BrownTabby', 'Brown tabby'], ['SilverTabby', 'Silver tabby'], ['TabbyWhite', 'Tabby and white'], ['Bengal', 'Bengal'], ['SnowBengal', 'Snow Bengal'], ['Tortoiseshell', 'Tortoiseshell'], ['BlackWhite', 'Black and white'], ['Black', 'Black'], ['Grey', 'Grey'], ['White', 'White']]
 /** The hollow of the left ear on the coat map, traced along the ridge of the model's ear. The model's pink runs well past it onto the forehead. */
-const EAR: P2[] = [[491, 172], [499, 152], [510, 137], [528, 121], [552, 106], [580, 98], [610, 97], [634, 107], [648, 126], [655, 148], [656, 175], [653, 200], [643, 225], [627, 246], [610, 256], [588, 257], [560, 249], [535, 234], [514, 213], [499, 191]]
 const SPILL: P2[] = [[428, 150], [440, 96], [500, 66], [600, 62], [668, 92], [690, 150], [682, 215], [655, 262], [600, 278], [548, 270], [508, 240], [478, 200], [440, 178]]
 const soft = (pts: P2[], blur: number) => { const n = pts.length, c = createCanvas(COAT, COAT / 2).getContext('2d'); c.fillStyle = '#fff'; c.filter = `blur(${blur}px)`; c.beginPath(); pts.forEach((p, i) => { const q = pts[(i + 1) % n], m: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; if (!i) { const l = pts[n - 1]; c.moveTo((l[0] + p[0]) / 2, (l[1] + p[1]) / 2) } c.quadraticCurveTo(p[0], p[1], m[0], m[1]) }); c.closePath(); c.fill(); return c.getImageData(0, 0, COAT, COAT / 2).data }
 const BOX = [400, 40, 720, 300] // part of the map that holds the ear
