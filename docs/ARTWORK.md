@@ -4,15 +4,18 @@ The current drawings in `art/` are made from the 3D cat in `source/cat-model`, s
 
 ## Files
 
-`art/<pose>/<direction>/<part>.<layer>.png`
+`art/<face>/<pose>/<direction>/<part>.<layer>.png`
 
 - **pose**: `stand`, `sit`
+- **face**: `kitten` or `sweet`. Only the head, ears, eyes and whiskers differ between them.
 - **direction**: `S` front, `SE` front right, `E` right side, `NE` back right, `N` back. The game mirrors these for the three left-facing views, and swaps the coat's left and right back so markings stay on the correct side.
-- **part**: `torso`, `head`, `tail` (the half nearest the body), `tip` (the end half), `earL`, `earR`, `legFL`, `legFR`, `legHL`, `legHR`. Front-facing views also have `eyes`, `blink` and `whiskers`. L and R are the cat's own left and right; F is front and H is hind.
+- **part**: `torso`, `head`, `tail` (the half nearest the body), `tip` (the end half), `earL`, `earR`, `legFL`, `legFR`, `legHL`, `legHR`. Front-facing views also have `eyes`, `lash`, `blink` and `whiskers`. L and R are the cat's own left and right; F is front and H is hind.
 - **layer**:
   - `shape`: the filled silhouette, white where fully lit, tinted where shaded. The coat is multiplied by it, so leave out fur colour.
   - `ink`: outlines, eyes, nose, inner ear and fur strokes. Drawn on top, unchanged.
-  - `eyes`, `blink` and `whiskers` have `ink` only.
+  - `eyes` has a `shape`: the opening between the lids and its shading. The game draws the iris and pupil inside it, in the player's colour. `lash` is the lash line and highlights on top.
+  - `lash` and `whiskers` have `ink` only.
+  - The `tail` and `tip` drawings are the long tail. The game shortens them for the normal and short tails.
 
 ## Export settings
 
@@ -24,7 +27,7 @@ The current drawings in `art/` are made from the 3D cat in `source/cat-model`, s
 | Ground | y = 800 |
 | Centre of the cat | x = 512 |
 
-Draw every part on the same full canvas, in its final position, then export each layer. `templates/<pose>/<direction>/` has one guide per part, plus the assembled view.
+Draw every part on the same full canvas, in its final position, then export each layer. `templates/<face>/<pose>/<direction>/` has one guide per part, plus the assembled view.
 
 ## Reading a template
 

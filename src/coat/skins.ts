@@ -17,10 +17,11 @@ const memory = <T>(max: number, make: (key: string) => Promise<T>) => { const ke
 const fur = memory(1, async src => { const px = await pixels(src) // marks the nose, mouth, inner ears and paw pads, which keep their own colour
   for (let i = 0; i < px.length; i += 4) { const hi = Math.max(px[i], px[i + 1], px[i + 2]), lo = Math.min(px[i], px[i + 1], px[i + 2]); px[i + 3] = 255 * Math.min(1, Math.max(0, ((hi - lo) / (hi || 1) - 0.13) * 9, (165 - hi) / 25)) } return px })
 const skin = memory(1, pixels)
+const skinMap = memory(1, pixels)
 const mask = memory(6, async src => { const px = await pixels(src), m = new Uint8Array(px.length / 4); for (let i = 0; i < m.length; i++) m[i] = px[i * 4]; return m })
 
 /** Gets everything a look needs, then returns the function that draws it. */
 export async function loadLook(base: string, look: Look) {
-  const [f, s, ...m] = await Promise.all([fur(url(base, 'coats', 'White')), look.skin ? skin(url(base, 'coats', look.skin)) : null, ...LAYERS.map(l => (look[l].pattern ? mask(url(base, 'patterns', look[l].pattern)) : null))] as const)
-  return (out: Uint8ClampedArray) => lay(out, look, f, s, m as (Uint8Array | null)[])
+  const [f, bare, s, ...m] = await Promise.all([fur(url(base, 'coats', 'White')), skinMap(url(base, 'coats', 'bare')), look.skin ? skin(url(base, 'coats', look.skin)) : null, ...LAYERS.map(l => (look[l].pattern ? mask(url(base, 'patterns', look[l].pattern)) : null))] as const)
+  return (out: Uint8ClampedArray) => lay(out, look, f, s, m as (Uint8Array | null)[], bare)
 }

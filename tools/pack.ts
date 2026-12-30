@@ -3,7 +3,7 @@
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 const cfg = JSON.parse(readFileSync('public/cat/skeleton.json', 'utf8')), A: number = cfg.art, W = 1024, PAD = 3
-const checkOnly = process.argv.includes('--check'), OVER = ['eyes', 'whiskers']
+const checkOnly = process.argv.includes('--check'), OVER = ['lash', 'whiskers']
 const problems: string[] = [], rects: any = {}
 mkdirSync('public/cat/art', { recursive: true })
 await Promise.all(Object.keys(cfg.poses).flatMap(pose => Object.keys(cfg.dirs).map(async dir => {
@@ -11,7 +11,7 @@ await Promise.all(Object.keys(cfg.poses).flatMap(pose => Object.keys(cfg.dirs).m
   for (const p of rig.parts) {
     const im: any = {}
     for (const k of ['shape', 'ink']) {
-      const f = `art/${pose}/${dir}/${p.name}.${k}.png`
+      const f = `art/${pose.replace('-', '/')}/${dir}/${p.name}.${k}.png`
       if (k === 'shape' && OVER.includes(p.name)) continue
       if (!existsSync(f)) { problems.push(`${f}: missing`); continue }
       const i = await loadImage(f)
@@ -24,7 +24,7 @@ await Promise.all(Object.keys(cfg.poses).flatMap(pose => Object.keys(cfg.dirs).m
     const cov = m.getImageData(0, 0, A, A).data
     for (const k in im) { const c = createCanvas(A, A).getContext('2d'); c.drawImage(im[k], 0, 0); const d = c.getImageData(0, 0, A, A).data
       let out = 0, any = 0, minA = 255; for (let i = 3; i < d.length; i += 4) { if (d[i] > 40) { any++; if (!cov[i]) out++ } if (d[i] < minA) minA = d[i] }
-      const f = `art/${pose}/${dir}/${p.name}.${k}.png`
+      const f = `art/${pose.replace('-', '/')}/${dir}/${p.name}.${k}.png`
       if (minA === 255) problems.push(`${f}: background is not transparent.`)
       if (k === 'shape' && !any) problems.push(`${f}: is empty.`)
       if (any && out / any > 0.03) problems.push(`${f}: ${out} painted pixels (${(100 * out / any).toFixed(1)}%) fall outside the mesh and would be cut off. Bring the drawing inside the template guide, or the mesh needs redoing.`) }

@@ -1,9 +1,10 @@
 import { unzlibSync, zlibSync } from 'fflate'
-import { SIZE, toHex, type Coat } from '../coat/Coat'
+import { SIZE, hex, toHex, type Coat } from '../coat/Coat'
+import { packBody, unpackBody, type SavedBody } from './body'
 import { packLayers, unpackLook, type SavedLayers } from '../coat/look'
 
 /** A saved cat. The same record is stored in the browser, exported as a file, and later sent between players. */
-export interface CharacterFile { format: 'undergrowth-cat'; version: 2; id: string; name: string; updated: string; coat: { atlas: 'adult-2'; size: number; skin: string; base: string; layers?: SavedLayers; paint: string } }
+export interface CharacterFile { format: 'undergrowth-cat'; version: 2; id: string; name: string; updated: string; body?: SavedBody; coat: { atlas: 'adult-2'; size: number; skin: string; base: string; layers?: SavedLayers; ears?: string; nose?: string; paint: string } }
 
 const pipe = async (d: Uint8Array, t: CompressionStream | DecompressionStream) => new Uint8Array(await new Response(new Blob([d as BlobPart]).stream().pipeThrough(t as any)).arrayBuffer())
 // The browser's own compressor runs off the main thread. Safari before 16.4 lacks it, so fall back to script.
@@ -14,8 +15,8 @@ export const newId = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomV
 
 export async function pack(id: string, name: string, coat: Coat): Promise<CharacterFile> {
   const raw = new Uint8Array(coat.paint) // snapshot, so painting can go on while it compresses
-  const base = toHex(coat.look.base), skin = coat.look.skin, layers = packLayers(coat.look)
-  return { format: 'undergrowth-cat', version: 2, id, name, updated: new Date().toISOString(), coat: { atlas: 'adult-2', size: SIZE, skin, base, layers, paint: b64(await squeeze(raw)) } }
+  const base = toHex(coat.look.base), skin = coat.look.skin, layers = packLayers(coat.look), body = packBody(coat.look.body), ears = coat.look.ears ? toHex(coat.look.ears) : '', nose = coat.look.nose ? toHex(coat.look.nose) : ''
+  return { format: 'undergrowth-cat', version: 2, id, name, updated: new Date().toISOString(), body, coat: { atlas: 'adult-2', size: SIZE, skin, base, layers, ears, nose, paint: b64(await squeeze(raw)) } }
 }
 /** False for cats painted before the coat map changed. They stay saved, but cannot be worn. */
 export const usable = (f: CharacterFile) => f?.version === 2 && f.coat?.atlas === 'adult-2' && f.coat.size === SIZE
@@ -23,7 +24,7 @@ export async function unpack(f: CharacterFile) {
   if (f?.format !== 'undergrowth-cat') throw new Error('That file is not an Undergrowth cat.')
   if (!usable(f)) throw new Error('That cat was painted on the earlier body, so its markings would not line up on this one.')
   if (!/^#[0-9a-f]{6}$/i.test(f.coat.base) || !/^[A-Za-z]{0,30}$/.test(f.coat.skin)) throw new Error('That cat file is damaged.')
-  const look = unpackLook(f.coat.skin, f.coat.base, f.coat.layers)
+  const bare = (c?: string) => (/^#[0-9a-f]{6}$/i.test(c ?? '') ? hex(c!) : null), look = { ...unpackLook(f.coat.skin, f.coat.base, f.coat.layers), ears: bare(f.coat.ears), nose: bare(f.coat.nose), body: unpackBody(f.body) }
   const paint = await expand(Uint8Array.from(atob(f.coat.paint), c => c.charCodeAt(0)))
   if (paint.length !== SIZE * SIZE * 4) throw new Error('That cat file is damaged.')
   return { id: String(f.id), name: String(f.name).slice(0, 40), look, paint }

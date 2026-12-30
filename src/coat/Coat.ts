@@ -1,5 +1,5 @@
 import { BufferImageSource, type Renderer, type WebGLRenderer } from 'pixi.js'
-import { plain, sameLook, type Look } from './look'
+import { plain, sameFur, sameLook, type Look } from './look'
 
 export const SIZE = 2048, TILE = 64
 const N = SIZE / TILE
@@ -24,6 +24,7 @@ export class Coat {
   private open: Edit | null = null
   /** The chosen base, patterns and colours. Change it with setLook or replace. */
   look: Look = plain()
+  private dressing = 0
   private under = new Uint8ClampedArray(SIZE * SIZE * 4).fill(255)
   /** Fetches fur and patterns again when undo needs them, so old ones are not kept in memory. */
   dress: (look: Look) => Promise<(out: Uint8ClampedArray) => void> = async () => { throw new Error('No fur loader') }
@@ -56,7 +57,7 @@ export class Coat {
 
   // ---- whole-coat edits
   /** Changes the fur under the painting. When several arrive at once only the newest is drawn. */
-  async setLook(look: Look) { this.look = look; const draw = await this.dress(look); if (look === this.look) { draw(this.under); this.flattenAll() } }
+  async setLook(look: Look) { const was = this.look; this.look = look; if (sameFur(was, look) && !this.dressing) return; this.dressing++; try { const draw = await this.dress(look); if (look === this.look) { draw(this.under); this.flattenAll() } } finally { this.dressing-- } }
   /** Swaps the fur and the painting together. Pass no painting for a clean coat. */
   async replace(paint: Uint8ClampedArray | Uint8Array | null, look: Look, undoable = true) {
     const draw = await this.dress(look); paint ??= new Uint8ClampedArray(SIZE * SIZE * 4)

@@ -31,6 +31,8 @@ const app = (r: number[], v: V3): V3 => [r[0] * v[0] + r[1] * v[1] + r[2] * v[2]
 const pitchR = (a: number) => { const c = Math.cos(a), s = Math.sin(a); return [c, 0, -s, 0, 1, 0, s, 0, c] } // + lifts the nose
 const yawR = (a: number) => { const c = Math.cos(a), s = Math.sin(a); return [c, -s, 0, s, c, 0, 0, 0, 1] }
 const rollR = (a: number) => { const c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, c, -s, 0, s, c] }
+/** Shortens along the direction d and leaves the thickness alone. */
+const along = (d: V3, k: number) => { const l = Math.hypot(...d) || 1, [x, y, z] = d.map(q => q / l), j = k - 1; return [1 + j * x * x, j * x * y, j * x * z, j * y * x, 1 + j * y * y, j * y * z, j * z * x, j * z * y, 1 + j * z * z] }
 const mat = (r: number[], pos: V3, rest: V3): M34 => { const q = app(r, rest); return Float64Array.of(r[0], r[1], r[2], pos[0] - q[0], r[3], r[4], r[5], pos[1] - q[1], r[6], r[7], r[8], pos[2] - q[2]) }
 
 const pulse = (t: number, every: number, len: number, seed: number) => { const k = Math.floor(t / every), h = Math.abs(Math.sin(k * 78.233 + seed) * 43758.5) % 1, u = t - (k + h * 0.7) * every; return u > 0 && u < len ? Math.sin((u / len) * Math.PI) : 0 }
@@ -39,9 +41,9 @@ export const blinking = (t: number) => pulse(t, 3.7, 0.16, 3) > 0.1
 export interface Tweak { [bone: string]: number } // extra pitch per bone, radians
 
 /** Solves the whole skeleton. `mirror` is set when the view is a flipped drawing, so left stays left. */
-export function solve(bones: BoneDef[], m: MotionState, mirror: boolean, tweak: Tweak = {}): { mats: M34[]; joints: V3[]; grounded: Record<string, boolean> } {
+export function solve(bones: BoneDef[], m: MotionState, mirror: boolean, tweak: Tweak = {}, tail = 1): { mats: M34[]; joints: V3[]; grounded: Record<string, boolean> } {
   const idx = new Map(bones.map((b, i) => [b.name, i])), side = mirror ? -1 : 1
-  const R: number[][] = [], P: V3[] = [], mats: M34[] = [], v = m.speed, w = ss(0, WALK * 0.7, v), r = runness(v), t = m.time, ph = m.phase * TAU
+  const R: number[][] = [], Q: number[][] = [], P: V3[] = [], mats: M34[] = [], v = m.speed, w = ss(0, WALK * 0.7, v), r = runness(v), t = m.time, ph = m.phase * TAU
   const sit = m.pose === 'sit', breath = Math.sin(t * 1.9) * (1 - 0.6 * w), crouch = Math.sin((clamp(m.crouch, 0, 1) * Math.PI) / 2)
   const local: Record<string, number[]> = {}
   const flex = r * Math.sin(ph + 0.5) * 0.17
@@ -50,8 +52,8 @@ export function solve(bones: BoneDef[], m: MotionState, mirror: boolean, tweak: 
   local.pelvis = mulR(yawR(sway), mulR(pitchR(-flex), rollR(side * w * (1 - r) * Math.sin(ph) * 0.05)))
   local.chest = mulR(yawR(-sway), pitchR(flex + (sit ? 0.012 * breath : 0)))
   const look = pulse(t, 6.1, 1.9, 11) - pulse(t, 7.7, 2.2, 5)
-  local.neck = mulR(yawR(side * look * 0.1 * (1 - w)), pitchR(0.03 * breath - 0.07 * w - 0.06 * r + 0.03 * w * (1 - r) * Math.sin(2 * ph + 0.6) - flex * 0.7))
-  local.head = mulR(yawR(side * look * 0.16 * (1 - w)), pitchR(0.05 * w + 0.05 * r - 0.03 * w * Math.sin(2 * ph) - flex * 0.3 - 0.12 * crouch))
+  local.neck = mulR(yawR(side * look * 0.08 * (1 - w)), pitchR(0.03 * breath - 0.07 * w - 0.06 * r + 0.03 * w * (1 - r) * Math.sin(2 * ph + 0.6) - flex * 0.7))
+  local.head = mulR(yawR(side * look * 0.13 * (1 - w)), pitchR(0.05 * w + 0.05 * r - 0.03 * w * Math.sin(2 * ph) - flex * 0.3 - 0.12 * crouch))
   for (const s of ['L', 'R']) { const actual = (s === 'L') === !mirror ? 1 : 2, k = pulse(t, 4.3 + actual, 0.28, actual * 9), o = s === 'L' ? 1 : -1; local['ear' + s] = mulR(rollR(-o * (0.34 * k + 0.1 * r)), pitchR(0.12 * k + 0.14 * r)) }
   for (let i = 1; i <= 5; i++) { const lag = i * 0.62
     const y = side * (Math.sin(t * 1.25 - lag) * 0.1 * (1 - 0.4 * w) + w * 0.07 * Math.sin(ph - lag)), p = sit ? 0.05 * Math.sin(t * 0.9 - lag) * (i > 2 ? 1.6 : 0.2) : 0.045 * Math.sin(t * 0.8 - lag) + r * (0.04 + 0.05 * Math.sin(ph - lag)) + 0.05 * w
@@ -63,8 +65,10 @@ export function solve(bones: BoneDef[], m: MotionState, mirror: boolean, tweak: 
     if (/^[FH][LR]/.test(b.name)) return
     const L = local[b.name] ?? pitchR(0)
     if (!b.parent) { R[i] = L; P[i] = [b.rest[0], b.rest[1], b.rest[2] + (sit ? -2.2 * crouch : bob - 9 * crouch)] }
-    else { const p = idx.get(b.parent)!, o = app(R[p], [b.rest[0] - bones[p].rest[0], b.rest[1] - bones[p].rest[1], b.rest[2] - bones[p].rest[2]]); R[i] = mulR(R[p], L); P[i] = [P[p][0] + o[0], P[p][1] + o[1], P[p][2] + o[2]] }
-    mats[i] = mat(R[i], P[i], b.rest)
+    else { const p = idx.get(b.parent)!, o = app(Q[p], [b.rest[0] - bones[p].rest[0], b.rest[1] - bones[p].rest[1], b.rest[2] - bones[p].rest[2]]); R[i] = mulR(R[p], L); P[i] = [P[p][0] + o[0], P[p][1] + o[1], P[p][2] + o[2]] }
+    Q[i] = R[i]
+    if (tail !== 1 && b.name.startsWith('tail')) { const n = bones[i + 1], [a, z] = n?.parent === b.name ? [b, n] : [bones[i - 1], b]; Q[i] = mulR(R[i], along([z.rest[0] - a.rest[0], z.rest[1] - a.rest[1], z.rest[2] - a.rest[2]], tail)) }
+    mats[i] = mat(Q[i], P[i], b.rest)
     if (b.name === 'chest') { const k = 1 + 0.012 * breath; for (const q of [4, 5, 6, 8, 9, 10]) mats[i][q] *= k; mats[i][11] = P[i][2] - (mats[i][8] * b.rest[0] + mats[i][9] * b.rest[1] + mats[i][10] * b.rest[2]) }
   })
 

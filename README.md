@@ -36,11 +36,15 @@ Pushing to `main` checks the artwork, builds the site and publishes it with GitH
 
 From the bottom up: base, second, third, unders, markings, then the player's own painting. `src/coat/look.ts` lays them down. The base is a plain colour or a ready-made coat; every other layer is one pattern in one colour.
 
+The same look also holds the inner ear and nose colours (applied through `public/cat/coats/bare.webp`) and the body: face, tail length, eye colour and pupil size (`src/character/body.ts`). The Random button's choices are in `src/coat/random.ts`.
+
 Patterns are described in `tools/patterns.ts`. `npm run patterns` draws them to `public/cat/patterns` as grey images on the coat map: white where the colour goes, black where it does not. A 2048 x 1024 image is used on both sides of the cat, a 2048 x 2048 one has its own right side. A hand-drawn image in the same form can replace any of them; running the command again would overwrite it. Do not rename or remove a pattern that saved cats may be wearing.
 
 ## Tuning
 
 - Movement: `src/character/motion.ts`
+- The two faces: `FACES` in `tools/model.ts`, then `npm run art:model && npm run rig`
+- Tail lengths: `TAILS` in `src/character/body.ts`
 - Poses and how the model's bones drive the game's skeleton: `tools/model.ts`, then `npm run art:model && npm run rig`
 - Which part draws in front: `ORDER` in `tools/bake.ts`, then `npm run art:model && npm run rig`
 

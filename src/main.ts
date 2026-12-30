@@ -6,11 +6,13 @@ import 'pixi.js/unsafe-eval' // no runtime code generation, so strict hosts can 
 import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js'
 import { Cat, type Posed } from './character/Cat'
 import { COMPASS, RigLibrary, type Compass } from './character/rig'
+import { FACES, TAILS, type Body, type Face, type Tail } from './character/body'
 import { RUN, WALK } from './character/motion'
 import { deleteCat, listCats, newId, pack, saveCat, unpack, usable, type CharacterFile } from './character/store'
 import { Coat, SIZE, hex, toHex } from './coat/Coat'
+import { EYES, SKINS, randomLook } from './coat/random'
 import { Painter, type Brush } from './coat/Painter'
-import { choices, pictures, plain, type LayerName, type Look } from './coat/look'
+import { PINK, choices, pictures, plain, type LayerName, type Look } from './coat/look'
 import { loadLook, picture } from './coat/skins'
 import { Input } from './input'
 import { drawOverlay } from './lab/overlay'
@@ -20,6 +22,7 @@ import { shadow } from './world/scenery'
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const NAMES: Record<Compass, string> = { E: 'Right side', SE: 'Front right', S: 'Front', SW: 'Front left', W: 'Left side', NW: 'Back left', N: 'Back', NE: 'Back right' }
+type Slot = 'body' | 'base' | LayerName
 type Mode = 'coat' | 'paint' | 'roam' | 'inspect'
 type Tool = 'brush' | 'pixel' | 'erase' | 'pick' | 'move'
 
@@ -31,7 +34,7 @@ $('#stage').append(app.canvas)
 const FILES = import.meta.env.BASE_URL + 'cat/', lib = await RigLibrary.load(FILES), SK = lib.skeleton
 const coat = new Coat(); coat.dress = look => loadLook(FILES, look)
 const painter = new Painter(coat), input = new Input()
-let mode: Mode = 'coat', slot: 'base' | LayerName = 'base', tool: Tool = 'brush', gait: 'still' | 'walk' | 'run' | 'sit' = 'still', flat = false
+let mode: Mode = 'coat', slot: Slot = 'base', part: 'eyes' | 'ears' | 'nose' = 'eyes', tool: Tool = 'brush', gait: 'still' | 'walk' | 'run' | 'sit' = 'still', flat = false
 let id: string = newId(), catName = 'Unnamed cat', playing = true, tempo = 1, bone = ''
 const brush: Brush = { size: 34, hardness: 0.75, opacity: 1, colour: hex('#5b3426'), erase: false, mirror: true }
 let block = 8
@@ -144,41 +147,52 @@ const fileName = () => catName.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g
 
 // ------------------------------------------------------------------ interface
 const icon = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`
-const I = { brush: 'M4 20c4 0 5-2 5-4l-2-2c-2 0-3 2-3 6zM9 14 19 4l1 1-10 10', pixel: 'M4 14h6v6H4zM10 8h6v6h-6zM16 4h4v4h-4z', erase: 'M9 20h11M5 14 14 5l6 6-9 9H8l-3-3z', pick: 'M4 20l1-4 8-8 3 3-8 8zM12 7l2-3 6 6-3 2', move: 'M12 3v18M3 12h18M12 3 9 6M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3', mirror: 'M12 3v18M8 7 3 17h5zM16 7l5 10h-5z', undo: 'M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3', redo: 'M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h3' }
+const I = { cat: 'M5 4l4 4h6l4-4v9a7 6.5 0 0 1-14 0zM9.5 12.5h.01M14.5 12.5h.01M11 16h2', brush: 'M4 20c4 0 5-2 5-4l-2-2c-2 0-3 2-3 6zM9 14 19 4l1 1-10 10', pixel: 'M4 14h6v6H4zM10 8h6v6h-6zM16 4h4v4h-4z', erase: 'M9 20h11M5 14 14 5l6 6-9 9H8l-3-3z', pick: 'M4 20l1-4 8-8 3 3-8 8zM12 7l2-3 6 6-3 2', move: 'M12 3v18M3 12h18M12 3 9 6M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3', mirror: 'M12 3v18M8 7 3 17h5zM16 7l5 10h-5z', undo: 'M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3', redo: 'M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h3', dice: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01' }
 const tl = (k: Tool, t: string) => `<button class="tool" data-tool="${k}" aria-pressed="${tool === k}">${icon(I[k])}${t}</button>`
 const slider = (sid: string, label: string, min: number, max: number, val: number, step = 1) => `<label class="sl" for="${sid}">${label}<input type="range" id="${sid}" min="${min}" max="${max}" step="${step}" value="${val}"></label>`
 const gaits = () => `<div class="row fill" role="group" aria-label="Movement">${(['still', 'walk', 'run', 'sit'] as const).map(g => `<button data-gait="${g}" aria-pressed="${gait === g}">${{ still: 'Stand', walk: 'Walk', run: 'Run', sit: 'Sit' }[g]}</button>`).join('')}</div>`
 
 // The coat, layer by layer. The cat shows every change at once, and Undo steps back through them.
-const TABS: ['base' | LayerName, string][] = [['base', 'Base'], ['second', 'Second'], ['third', 'Third'], ['unders', 'Unders'], ['markings', 'Markings']]
+const TABS: [Slot, string][] = [['body', 'Body'], ['base', 'Base'], ['second', 'Second'], ['third', 'Third'], ['unders', 'Unders'], ['markings', 'Markings']]
 /** The coat a new cat starts with. */
 const starter = (): Look => ({ ...plain(hex('#e0a765')), second: { pattern: 'stripes', colour: hex('#b5642f') }, unders: { pattern: 'bib', colour: hex('#fdfaf3') } })
-const chosen = () => (slot === 'base' ? coat.look.skin : coat.look[slot].pattern)
-const tint = () => toHex(slot === 'base' ? coat.look.base : coat.look[slot].colour)
+const chosen = () => (slot === 'body' ? '' : slot === 'base' ? coat.look.skin : coat.look[slot].pattern)
+const tint = () => toHex(slot === 'body' ? (part === 'eyes' ? coat.look.body.eyes : coat.look[part] ?? PINK) : slot === 'base' ? coat.look.base : coat.look[slot].colour)
+const swatches = () => (slot !== 'body' ? furs : part === 'eyes' ? EYES : SKINS)
 function coatPanel(p: HTMLElement) {
   const chip = (key: string, name: string, sheet: string, i: number, n: number) => `<button data-fur="${key}" aria-pressed="false"><i style="background-image:url(${sheet});background-size:${n * 100}% 100%;background-position:${(100 * i) / (n - 1)}% 0"></i>${name}</button>`
   const drawn = picture(FILES, 'patterns', 'thumbs'), ready = picture(FILES, 'coats', 'thumbs'), one = (k: string, name: string) => chip(k, name, drawn, pictures.indexOf(k), pictures.length)
-  p.innerHTML = `<div class="row fill tabs" role="group" aria-label="Coat layer">${TABS.map(([k, n]) => `<button class="tool" data-slot="${k}" aria-pressed="${k === slot}"><i></i>${n}</button>`).join('')}</div>
-    <div class="row scroll chips" role="group" aria-label="Pattern">${slot === 'base' ? one('', 'Plain') + SK.coats.map(([k, name], i) => chip(k, name, ready, i, SK.coats.length)).join('') : one('', 'None') + choices(slot).map(([k, name]) => one(k, name)).join('')}</div>
-    <div class="row scroll"><input type="color" id="dye" aria-label="Layer colour">${furs.map(c => `<button class="sw" style="background:${c}" data-dye="${c}" aria-label="Colour ${c}"></button>`).join('')}</div>
+  const body = slot === 'body', set = (kind: 'face' | 'tail', name: string, all: [string, string][]) => `<div class="set" role="group" aria-label="${name}"><small>${name}</small>${all.map(([k, n]) => `<button data-${kind}="${k}">${n}</button>`).join('')}</div>`
+  p.innerHTML = `<div class="row fill tabs" role="group" aria-label="What to change">${TABS.map(([k, n]) => `<button class="tool" data-slot="${k}" aria-pressed="${k === slot}">${k === 'body' ? icon(I.cat) : '<i></i>'}${n}</button>`).join('')}</div>
+    ${body ? `<div class="row sets">${set('face', 'Face', Object.entries(FACES).map(([k, f]) => [k, f.name]))}${set('tail', 'Tail', Object.keys(TAILS).map(k => [k, k[0].toUpperCase() + k.slice(1)]))}</div>
+    <div class="row fill parts" role="group" aria-label="Which colour">${(['eyes', 'ears', 'nose'] as const).map(k => `<button data-part="${k}" aria-pressed="${k === part}"><i></i>${{ eyes: 'Eyes', ears: 'Inner ears', nose: 'Nose' }[k]}</button>`).join('')}</div>`
+      : `<div class="row scroll chips" role="group" aria-label="Pattern">${slot === 'base' ? one('', 'Plain') + SK.coats.map(([k, name], i) => chip(k, name, ready, i, SK.coats.length)).join('') : one('', 'None') + choices(slot as LayerName).map(([k, name]) => one(k, name)).join('')}</div>`}
+    <div class="row scroll"><input type="color" id="dye" aria-label="Colour">${swatches().map(c => `<button class="sw" style="background:${c}" data-dye="${c}" aria-label="Colour ${c}"></button>`).join('')}</div>
+    ${body ? `<div class="row">${slider('pupil', 'Pupils', 0, 100, Math.round(coat.look.body.pupil * 100))}</div>` : ''}
     <div class="row fill"><button id="undo" class="mini" aria-label="Undo">${icon(I.undo)}</button><button id="redo" class="mini" aria-label="Redo">${icon(I.redo)}</button>${gaits().replace(/^<div[^>]*>|<\/div>$/g, '')}</div>`
   syncCoat(); p.querySelector('.chips [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
 }
 function syncCoat() { // updates in place, so the rows keep their scroll position
   const k = coat.look, dye = $<HTMLInputElement>('#dye'); if (!dye) return
-  document.querySelectorAll<HTMLElement>('[data-slot]').forEach(b => { const s = b.dataset.slot as typeof slot, dot = b.querySelector('i')!, none = s === 'base' ? !!k.skin : !k[s].pattern; dot.classList.toggle('none', none); dot.style.background = none ? '' : toHex(s === 'base' ? k.base : k[s].colour) })
+  document.querySelectorAll<HTMLElement>('[data-slot]').forEach(b => { const s = b.dataset.slot as Slot, dot = b.querySelector('i'); if (!dot || s === 'body') return; const none = s === 'base' ? !!k.skin : !k[s].pattern; dot.classList.toggle('none', none); dot.style.background = none ? '' : toHex(s === 'base' ? k.base : k[s].colour) })
   document.querySelectorAll<HTMLElement>('[data-fur]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.fur === chosen())))
-  const c = tint(), off = slot === 'base' ? !!k.skin : !k[slot].pattern; dye.value = c; document.querySelectorAll<HTMLElement>('[data-dye]').forEach(b => b.setAttribute('aria-pressed', String(!off && b.dataset.dye === c)))
+  const press = (n: 'face' | 'tail') => document.querySelectorAll<HTMLElement>(`[data-${n}]`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset[n] === k.body[n]))); press('face'); press('tail')
+  document.querySelectorAll<HTMLElement>('[data-part]').forEach(b => { const n = b.dataset.part as typeof part; b.setAttribute('aria-pressed', String(n === part)); b.querySelector('i')!.style.background = toHex(n === 'eyes' ? k.body.eyes : k[n] ?? PINK) })
+  const pupil = $<HTMLInputElement>('#pupil'); if (pupil && !mixing) pupil.value = String(Math.round(k.body.pupil * 100))
+  const c = tint(), off = slot === 'body' ? part !== 'eyes' && !k[part] : slot === 'base' ? !!k.skin : !k[slot].pattern; dye.value = c; document.querySelectorAll<HTMLElement>('[data-dye]').forEach(b => b.setAttribute('aria-pressed', String(!off && b.dataset.dye === c)))
 }
 /** Choosing a colour on an empty layer also gives it its first pattern, so the colour always shows. */
-const dyed = (c: string): Look => (slot === 'base' ? { ...coat.look, skin: '', base: hex(c) } : { ...coat.look, [slot]: { pattern: coat.look[slot].pattern || choices(slot)[0][0], colour: hex(c) } })
+const shaped = (b: Partial<Body>): Look => ({ ...coat.look, body: { ...coat.look.body, ...b } })
+const dyed = (c: string): Look => (slot === 'body' ? (part === 'eyes' ? shaped({ eyes: hex(c) }) : { ...coat.look, [part]: hex(c) }) : slot === 'base' ? { ...coat.look, skin: '', base: hex(c) } : { ...coat.look, [slot]: { pattern: coat.look[slot].pattern || choices(slot)[0][0], colour: hex(c) } })
 async function change(look: Look) { coat.beginEdit(); const done = coat.setLook(look); coat.endEdit(); try { await done } catch (x) { if (coat.look === look) { coat.undo(); note((x as Error).message) } } }
-const wear = (key: string) => change(slot === 'base' ? { ...coat.look, skin: key } : { ...coat.look, [slot]: { ...coat.look[slot], pattern: key } })
+const wear = (key: string) => slot !== 'body' && change(slot === 'base' ? { ...coat.look, skin: key } : { ...coat.look, [slot]: { ...coat.look[slot], pattern: key } })
 const dye = (c: string) => void change(dyed(c))
-// A colour picker sends many colours as it is dragged. They become one step of Undo.
-let mixing = false, mixFrame = 0, mix = ''
-function dyeing(c: string) { if (!mixing) { mixing = true; coat.beginEdit() } mix = c; if (!mixFrame) mixFrame = requestAnimationFrame(() => { mixFrame = 0; coat.setLook(dyed(mix)).catch(() => {}); syncCoat() }) }
-function settle() { if (!mixing) return; mixing = false; if (mixFrame) { cancelAnimationFrame(mixFrame); mixFrame = 0; coat.setLook(dyed(mix)).catch(() => {}) } coat.endEdit() }
+// A colour picker or slider sends many values as it is dragged. They become one step of Undo.
+let mixing = false, mixFrame = 0, mix = () => coat.look
+const blend = () => { mixFrame = 0; coat.setLook(mix()).catch(() => {}) }
+function dragging(next: () => Look) { if (!mixing) { mixing = true; coat.beginEdit() } mix = next; if (!mixFrame) mixFrame = requestAnimationFrame(() => { blend(); syncCoat() }) }
+function settle() { if (!mixing) return; mixing = false; if (mixFrame) { cancelAnimationFrame(mixFrame); blend() } coat.endEdit() }
+$('#random').innerHTML = icon(I.dice) + 'Random'; $('#random').onclick = () => { settle(); void change(randomLook(furs, SK.coats.map(c => c[0]))) }
 
 function panel() {
   const p = $('#panel')
@@ -188,7 +202,7 @@ function panel() {
     <div class="row scroll"><input type="color" id="colour" aria-label="Paint colour" value="${toHex(brush.colour)}">${colours.map(c => `<button class="sw" style="background:${c}" data-c="${c}" aria-label="Colour ${c}" aria-pressed="${c === toHex(brush.colour)}"></button>`).join('')}</div>
     <div class="row">${tool === 'pixel' ? slider('block', 'Square', 1, 32, block) : slider('size', 'Size', 2, 110, brush.size) + slider('soft', 'Softness', 0, 100, 100 - brush.hardness * 100)}${slider('opacity', 'Strength', 5, 100, brush.opacity * 100)}</div>
     <div class="row fill"><button id="mirror" aria-pressed="${brush.mirror}">Both sides</button><button id="flat" aria-pressed="${flat}">Flat map</button><button id="clear">Clear paint</button></div>${gaits()}`
-  else if (mode === 'inspect') { const bones = SK.poses[cat.motion.pose].bones.map(b => b.name); p.innerHTML = `
+  else if (mode === 'inspect') { const bones = cat.bones.map(b => b.name); p.innerHTML = `
     <div class="row fill">${(['mesh', 'bones', 'uv', 'ground'] as const).map(k => `<button data-show="${k}" aria-pressed="${show[k]}">${{ mesh: 'Mesh', bones: 'Bones', uv: 'Coat grid', ground: 'Paws' }[k]}</button>`).join('')}</div>
     <div class="row"><button id="play">${playing ? 'Pause' : 'Play'}</button><button id="step">Step</button>${slider('tempo', 'Speed', 5, 100, tempo * 100)}</div>
     <div class="row">${slider('phase', 'Stride', 0, 100, cat.motion.phase * 100)}</div>
@@ -212,15 +226,16 @@ function setMode(m: Mode) {
   if (m !== 'paint') { flat = false; map.visible = false; rig.visible = true }
   if (m !== 'inspect') { playing = true; tempo = 1; cat.tweak = {}; for (const k in show) show[k as keyof typeof show] = false }
   if (m === 'roam') { void hero.preload('stand'); hero.face(cat.facing, true); if (!camZoom) camZoom = Math.min(1.25, Math.max(0.75, Math.min(innerWidth, innerHeight) / 560)) }
-  panel(); hint({ coat: 'Choose each layer below. Drag the cat to turn it.', paint: 'Paint on the cat. Drag beside it to turn it.', roam: matchMedia('(pointer:coarse)').matches ? 'Put a finger on the grass and slide it to walk.' : 'Arrow keys or WASD to walk, Shift to run, Space to sit.', inspect: '' }[m])
+  panel(); hint({ coat: 'Choose below. Drag the cat to turn it.', paint: 'Paint on the cat. Drag beside it to turn it.', roam: matchMedia('(pointer:coarse)').matches ? 'Put a finger on the grass and slide it to walk.' : 'Arrow keys or WASD to walk, Shift to run, Space to sit.', inspect: '' }[m])
 }
 
 $('#bar nav').addEventListener('click', e => { const m = (e.target as HTMLElement).dataset.mode as Mode; if (m) setMode(m) })
 const step = (d: number) => cat.face(COMPASS[(COMPASS.indexOf(cat.facing) + d + 8) % 8]); $('#left').onclick = () => { step(1); sync() }; $('#right').onclick = () => { step(-1); sync() }
 $('#panel').addEventListener('click', e => {
   const b = (e.target as HTMLElement).closest('button'); if (!b) return; const d = b.dataset; settle()
-  if (d.tool) { tool = d.tool as Tool; panel() } else if (d.slot) { slot = d.slot as typeof slot; panel() } else if (d.fur !== undefined) void wear(d.fur); else if (d.dye) dye(d.dye)
+  if (d.tool) { tool = d.tool as Tool; panel() } else if (d.slot) { slot = d.slot as Slot; panel() } else if (d.fur !== undefined) void wear(d.fur); else if (d.dye) dye(d.dye)
   else if (d.c) setColour(d.c)
+  else if (d.tail) void change(shaped({ tail: d.tail as Tail })); else if (d.face) void change(shaped({ face: d.face as Face, pupil: FACES[d.face as Face].pupil })); else if (d.part) { part = d.part as typeof part; panel() }
   else if (d.gait) { gait = d.gait as typeof gait; document.querySelectorAll<HTMLElement>('[data-gait]').forEach(q => q.setAttribute('aria-pressed', String(q === b))); if (mode === 'inspect' && gait === 'sit') show.ground = show.ground && true; if (flat) { flat = false; map.visible = false; rig.visible = true; panel() } layout() }
   else if (d.show) { const k = d.show as keyof typeof show; show[k] = !show[k]; b.setAttribute('aria-pressed', String(show[k])) }
   else if (b.id === 'undo') coat.undo(); else if (b.id === 'redo') coat.redo()
@@ -231,10 +246,10 @@ $('#panel').addEventListener('click', e => {
   else if (b.id === 'reset') { cat.tweak = {}; panel() }
 })
 $('#panel').addEventListener('input', e => { const t = e.target as HTMLInputElement, v = +t.value
-  if (t.id === 'dye') dyeing(t.value)
+  if (t.id === 'dye') { const c = t.value; dragging(() => dyed(c)) } else if (t.id === 'pupil') dragging(() => shaped({ pupil: v / 100 }))
   else if (t.id === 'size') brush.size = v; else if (t.id === 'soft') brush.hardness = 1 - v / 100; else if (t.id === 'opacity') brush.opacity = v / 100; else if (t.id === 'block') block = v; else if (t.id === 'colour') setColour(t.value)
   else if (t.id === 'tempo') tempo = v / 100; else if (t.id === 'phase') { playing = false; $('#play').textContent = 'Play'; cat.motion.phase = (v / 100) % 1; cat.refresh() } else if (t.id === 'bone') { bone = t.value; show.bones = true; panel() } else if (t.id === 'angle' && bone) cat.tweak = { ...cat.tweak, [bone]: (v * Math.PI) / 180 } })
-$('#panel').addEventListener('change', e => { if ((e.target as HTMLElement).id === 'dye') settle() })
+$('#panel').addEventListener('change', e => { if (/^(dye|pupil)$/.test((e.target as HTMLElement).id)) settle() })
 $('#run').onclick = () => { input.runToggle = !input.runToggle; $('#run').setAttribute('aria-pressed', String(input.runToggle)) }
 const toggleSit = () => { sitting = !sitting; $('#sit').setAttribute('aria-pressed', String(sitting)) }; $('#sit').onclick = toggleSit
 addEventListener('keydown', e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target as HTMLElement).tagName) || box.open) return
@@ -265,7 +280,7 @@ function tick(dt: number) { cat.uvView = show.uv; cat.wireView = show.mesh; cat.
 let heading: Compass = 'S', shown = ''
 app.ticker.maxFPS = 60
 app.ticker.add(t => {
-  const dt = Math.min(0.05, t.deltaMS / 1000)
+  const dt = Math.min(0.05, t.deltaMS / 1000); cat.body = hero.body = coat.look.body
   if (mode === 'roam') {
     const i = input.read(), sq = world.squash, moving = !!(i.x || i.y)
     if (moving) { if (sitting) toggleSit(); const a = (Math.atan2(i.y / sq, i.x) * 180) / Math.PI, cur = COMPASS.indexOf(heading) * 45, diff = ((a - cur + 540) % 360) - 180; if (Math.abs(diff) > 30) heading = COMPASS[((Math.round(a / 45) % 8) + 8) % 8]; hero.face(heading) }
@@ -284,9 +299,10 @@ app.ticker.add(t => {
 })
 
 // ------------------------------------------------------------------ start
-await Promise.all([lib.view('stand', 'SE'), Promise.race([document.fonts.ready, new Promise(ok => setTimeout(ok, 1500))])])
+await Promise.all([lib.view('kitten', 'stand', 'SE'), Promise.race([document.fonts.ready, new Promise(ok => setTimeout(ok, 1500))])])
 let back: CharacterFile | undefined
 try { const all = await soon(listCats()); let lastId: string | null = null; try { lastId = localStorage.getItem('undergrowth-last') } catch { /* private mode */ } const fits = all.filter(usable); back = fits.find(c => c.id === lastId) ?? fits[0] } catch { /* storage blocked */ }
 try { if (!back) throw 0; const c = await unpack(back); id = c.id; catName = c.name; await coat.replace(c.paint, c.look, false); status('Saved on this device') } catch { await coat.replace(null, starter(), false); status('Not saved yet') }
+cat.body = hero.body = coat.look.body
 $('#name').textContent = catName; ready = true; $('#oops').remove(); setMode('coat'); void cat.preload('stand')
 ;(window as any).__lab = { app, cat, hero, coat, painter, at, SK, layout, rig } // used by tools/verify.ts

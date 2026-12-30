@@ -37,6 +37,31 @@ const meshOf = (r: RegExp) => { const node = G.nodes.find((n: any) => n.mesh !==
   return { skin: G.skins[node.skin], pos: read(P.attributes.POSITION), nrm: read(P.attributes.NORMAL), uv: P.attributes.TEXCOORD_0 !== undefined ? read(P.attributes.TEXCOORD_0) : [], j: read(P.attributes.JOINTS_0), w: read(P.attributes.WEIGHTS_0), tris: read(P.indices).flat(), blink: names.includes('Blink') ? read(P.targets[names.indexOf('Blink')].POSITION) : [] } }
 const SRC = { body: meshOf(/Body/), eyes: meshOf(/Eyes/), whiskers: meshOf(/Whiskers/) }
 
+// ---- the face
+/** Gentle reshaping of the model's head. Everything else about the model stays as supplied. 1 or 0 means unchanged. */
+export interface Face { head: number; eye: number; tall: number; apart: number; low: number; tilt: number; gaze: number; muzzle: number; cheek: number; smile: number; ear: number; pupil: [number, number]; shine: number; lash: number }
+export const FACES: Record<string, Face> = {
+  original: { head: 1, eye: 1, tall: 1, apart: 0, low: 0, tilt: 0, gaze: 0, muzzle: 0, cheek: 0, smile: 0, ear: 1, pupil: [39, 157], shine: 1, lash: 0 },
+  sweet: { head: 1.07, eye: 1.18, tall: 1.12, apart: -0.1, low: 0.3, tilt: 0.22, gaze: 0.05, muzzle: 0.2, cheek: 0.6, smile: 0.9, ear: 1, pupil: [80, 158], shine: 1.4, lash: 2 },
+  kitten: { head: 1.18, eye: 1.3, tall: 1.18, apart: 0, low: 0.8, tilt: 0.34, gaze: 0.06, muzzle: 0.42, cheek: 1.2, smile: 0.8, ear: 0.96, pupil: [124, 162], shine: 1.7, lash: 2.2 },
+}
+export let FACE = FACES.original
+const HALF = SRC.eyes.pos.length / 2, mid = (a: number[][]) => [0, 1, 2].map(c => a.reduce((t, p) => t + p[c], 0) / a.length), EYES = [mid(SRC.eyes.pos.slice(0, HALF)), mid(SRC.eyes.pos.slice(HALF))]
+const FACING = (() => { const n = mid(SRC.eyes.nrm.slice(0, HALF)), l = Math.hypot(n[0], n[2]); return [Math.abs(n[0]) / l, n[2] / l] })() // which way an eye looks: [outward, forward]
+const gauss = (d: number, r: number) => Math.exp(-(d * d) / (r * r))
+/** Works in the model's resting space, in metres: x to the side, y up, z forward. w holds the model's own bone weights. */
+function reshape(q: number[], w: Record<string, number>, eyeball = -1): number[] {
+  const F = FACE, U = 222, h = Object.entries(w).reduce((a, [n, v]) => a + (/^(head|ear|eye)/.test(n) ? v : n === 'neck2' ? v * 0.4 : 0), 0); if (!h) return q
+  let p = q.map(x => x * U); const E = EYES.map(e => e.map(x => x * U)), s = Math.sign(p[0]) || 1
+  const move = [0, 0, 0]; E.forEach((e, i) => { if (eyeball >= 0 && eyeball !== i) return; const d = p.map((x, c) => x - e[c]), k = eyeball >= 0 ? 1 : 1 - sstep(3.4, 8, Math.hypot(...d)); const o = Math.sign(e[0]), ca = Math.cos(F.tilt), sa = Math.sin(F.tilt), T = [o * FACING[1], -FACING[0]], t = d[0] * T[0] + d[2] * T[1], n = d[0] * o * FACING[0] + d[2] * FACING[1], t2 = (t * ca + d[1] * sa) * F.eye, v = [t2 * T[0] + n * F.eye * o * FACING[0], (d[1] * ca - t * sa) * F.eye * F.tall, t2 * T[1] + n * F.eye * FACING[1]]; for (let c = 0; c < 3; c++) move[c] += (v[c] - d[c]) * k; move[0] += Math.sign(e[0]) * F.apart * k; move[1] -= F.low * k })
+  const front = E[0][2] + 1.2, t = Math.max(0, p[2] - front); if (eyeball < 0) move[2] -= (F.muzzle * t * t) / (t + 1.5)
+  if (eyeball < 0) move[0] += s * F.cheek * gauss(Math.hypot(Math.abs(p[0]) - 7.5, p[1] - E[0][1] + 5.5, p[2] - E[0][2] + 4), 5)
+  if (eyeball < 0) move[1] += F.smile * gauss(Math.hypot(Math.abs(p[0]) - 3, p[1] - E[0][1] + 6.2, (p[2] - E[0][2] - 2.5) / 2), 1.9)
+  p = p.map((x, c) => x + move[c])
+  for (const e of ['earL', 'earR']) if (w[e]) { const o = REST(e); p = p.map((x, c) => o[c] + (x - o[c]) * (1 + (F.ear - 1) * w[e])) }
+  const o = REST('head'); return p.map((x, c) => (o[c] + (x - o[c]) * (1 + (F.head - 1) * h)) / U)
+}
+
 // ---- poses
 const nodeId = new Map<string, number>(G.nodes.map((n: any, i: number) => [n.name, i])), parent = new Map<number, number>(); G.nodes.forEach((n: any, i: number) => n.children?.forEach((c: number) => parent.set(c, i)))
 /** First frame of one of the model's own animations, or its resting pose. */
@@ -51,6 +76,7 @@ function worlds(clip: string | null, tail: number[]) {
   return W
 }
 
+const resting = worlds(null, Array(8).fill(0)), REST = (n: string) => at(resting[nodeId.get(n)!], [0, 0, 0]).map(x => x * 222)
 export const UNIT = 222 // metres to game units
 let shift = 0 // centres each pose over the origin
 const cat = (p: V3): V3 => [p[2] * UNIT + shift, p[0] * UNIT, p[1] * UNIT]
@@ -59,6 +85,7 @@ const side = (s: string) => ({ ['ear' + s]: { ['ear' + s]: 1 }, ['eye' + s]: { h
 const FOLLOW: Record<string, Record<string, number>> = { root: { root: 1 }, hips: { pelvis: 1 }, spine1: { root: 0.6, pelvis: 0.4 }, spine2: { root: 0.5, chest: 0.5 }, chest: { chest: 1 }, neck1: { neck: 0.7, chest: 0.3 }, neck2: { neck: 0.6, head: 0.4 }, head: { head: 1 }, tail1: { tail1: 1 }, tail2: { tail1: 0.5, tail2: 0.5 }, tail3: { tail2: 1 }, tail4: { tail3: 1 }, tail5: { tail3: 0.4, tail4: 0.6 }, tail6: { tail4: 1 }, tail7: { tail5: 1 }, tail8: { tail5: 1 }, ...side('L'), ...side('R') }
 const JOINT: Record<string, string> = { root: 'spine1', pelvis: 'hips', chest: 'chest', neck: 'neck1', head: 'head', tail1: 'tail1', tail2: 'tail3', tail3: 'tail4', tail4: 'tail6', tail5: 'tail7' }
 
+const inverse = (n: string): M4 => read(SRC.body.skin.inverseBindMatrices)[SRC.body.skin.joints.indexOf(nodeId.get(n)!)]
 export interface Bone { name: string; parent: string | null; rest: V3 }
 export interface Mesh { pos: V3[]; nrm: V3[]; uv: [number, number][]; w: Record<string, number>[]; tris: number[]; raw: Record<string, number>[] }
 export interface Posed { body: Mesh; eyes: Mesh; whiskers: Mesh; lids: Mesh; bones: Bone[] }
@@ -67,13 +94,15 @@ const POSES: Record<string, { clip: string | null; tail: number[]; shift: number
   stand: { clip: null, tail: [0.12, 0.3, 0.6, 0.95, 1.25, 1.4, 1.25, 1.0], shift: 5 },
   sit: { clip: 'Sit', tail: [-0.12, -0.05, 0, 0.04, 0.14, 0.28, 0.46, 0.65], shift: 23 },
 }
-export function build(pose: string): Posed {
+export function build(pose: string, face = 'original'): Posed {
+  FACE = FACES[face]
   const P = POSES[pose], W = worlds(P.clip, P.tail), name = (s: any, j: number): string => G.nodes[s.joints[j]].name
   shift = P.shift
   const skin = (m: typeof SRC.body, morph = false): Mesh => {
     const inv = read(m.skin.inverseBindMatrices), B = m.skin.joints.map((n: number, i: number) => mul(W[n], inv[i]))
     const pos: V3[] = [], nrm: V3[] = [], w: Record<string, number>[] = [], raw: Record<string, number>[] = []
-    m.pos.forEach((p, i) => { const q = morph ? p.map((x, c) => x + m.blink[i][c]) : p, a: V3 = [0, 0, 0], b: V3 = [0, 0, 0], o: Record<string, number> = {}, r: Record<string, number> = {}
+    m.pos.forEach((p, i) => { const own: Record<string, number> = {}; m.w[i].forEach((f, k) => { if (f) own[name(m.skin, m.j[i][k])] = f })
+      const q = reshape(morph ? p.map((x, c) => x + m.blink[i][c]) : p, own, m === SRC.eyes ? +(i >= HALF) : -1), a: V3 = [0, 0, 0], b: V3 = [0, 0, 0], o: Record<string, number> = {}, r: Record<string, number> = {}
       for (let k = 0; k < 4; k++) { const f = m.w[i][k]; if (!f) continue; const M = B[m.j[i][k]], x = at(M, q), y = at(M, m.nrm[i], 0), n = name(m.skin, m.j[i][k]); for (let c = 0; c < 3; c++) { a[c] += f * x[c]; b[c] += f * y[c] } r[n] = (r[n] ?? 0) + f; for (const [g, v] of Object.entries(FOLLOW[n])) o[g] = (o[g] ?? 0) + f * v }
       pos.push(cat(a)); nrm.push(norm([b[2], b[0], b[1]])); w.push(o); raw.push(r) })
     // The model keeps its two sides as separate islands. Turning the right one over makes the whole map symmetric about y=1024.
@@ -81,9 +110,10 @@ export function build(pose: string): Posed {
     return { pos, nrm, uv, w, raw, tris: m.tris }
   }
   const body = skin(SRC.body), eyes = skin(SRC.eyes), whiskers = skin(SRC.whiskers), shut = skin(SRC.body, true)
-  eyes.uv = SRC.eyes.uv.map(q => [q[0], q[1]])
+  const P0 = SRC.eyes.pos, inward = [0, 1].map(e => { const c = EYES[e][0]; let t = 0; for (let i = e * HALF; i < (e + 1) * HALF; i++) t += (SRC.eyes.uv[i][0] - 0.5) * (P0[i][0] - c) * Math.sign(c); return Math.sign(t) }) // which way along the eye picture leads away from the nose
+  eyes.uv = SRC.eyes.uv.map((q, i) => [q[0] + inward[+(i >= HALF)] * FACE.gaze, q[1]])
   const moved = SRC.body.blink.map(d => Math.hypot(...d) > 2e-4), lids: Mesh = { ...shut, tris: [] }; for (let t = 0; t < body.tris.length; t += 3) if ([0, 1, 2].some(k => moved[body.tris[t + k]])) lids.tris.push(body.tris[t], body.tris[t + 1], body.tris[t + 2])
-  const J = (n: string) => cat(at(W[nodeId.get(n)!], [0, 0, 0])), bones: Bone[] = [], add = (n: string, parent: string | null, from: string) => bones.push({ name: n, parent, rest: J(from) })
+  const J = (n: string) => { const o = REST(n), k = /^ear/.test(n) ? FACE.head : 1, hd = REST('head'); return k === 1 ? cat(at(W[nodeId.get(n)!], [0, 0, 0])) : cat(at(mul(W[nodeId.get('head')!], inverse('head')), o.map((x, c) => (hd[c] + (x - hd[c]) * k) / UNIT))) }, bones: Bone[] = [], add = (n: string, parent: string | null, from: string) => bones.push({ name: n, parent, rest: J(from) })
   add('root', null, JOINT.root); add('pelvis', 'root', JOINT.pelvis); add('chest', 'root', JOINT.chest); add('neck', 'chest', JOINT.neck); add('head', 'neck', JOINT.head)
   for (const s of ['L', 'R']) { add('ear' + s, 'head', 'ear' + s)
     ;['upperarm', 'forearm', 'hand', 'ftoe'].forEach((n, i) => add('F' + s + i, i ? 'F' + s + (i - 1) : 'chest', n + s)); ['thigh', 'shin', 'foot', 'htoe'].forEach((n, i) => add('H' + s + i, i ? 'H' + s + (i - 1) : 'pelvis', n + s)) }

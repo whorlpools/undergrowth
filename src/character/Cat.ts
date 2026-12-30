@@ -1,5 +1,6 @@
-import { Buffer, BufferUsage, Container, Geometry, GlProgram, Mesh, Shader, UniformGroup, type TextureSource } from 'pixi.js'
+import { Buffer, BufferUsage, CanvasSource, Container, Geometry, GlProgram, Mesh, Shader, UniformGroup, type TextureSource } from 'pixi.js'
 import { advance, blinking, newMotion, solve, type MotionState, type Tweak } from './motion'
+import { drawEye, newBody, TAILS, type Body } from './body'
 import { COMPASS, MIRROR, type Compass, type RigLibrary, type View } from './rig'
 
 const vertex = `
@@ -9,16 +10,16 @@ uniform mat3 uProjectionMatrix; uniform mat3 uWorldTransformMatrix; uniform mat3
 uniform float uMirror;
 void main() {
   gl_Position = vec4((uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
-  vArt = aArt; vCoat = vec2(aCoat.x, mix(aCoat.y, 1.0 - aCoat.y, uMirror));
+  vArt = aArt; vCoat = vec2(aCoat.x, mix(aCoat.y, 1.0 - aCoat.y, aCoat.x > 1.5 ? 0.0 : uMirror));
 }`
 const fragment = `
 precision highp float;
 in vec2 vArt; in vec2 vCoat; out vec4 finalColor;
-uniform sampler2D uShape; uniform sampler2D uInk; uniform sampler2D uCoat;
+uniform sampler2D uShape; uniform sampler2D uInk; uniform sampler2D uCoat; uniform sampler2D uEye;
 uniform float uMode;
 void main() {
   vec4 s = texture(uShape, vArt), k = texture(uInk, vArt);
-  vec3 c = texture(uCoat, vCoat).rgb;
+  vec3 c = mix(texture(uCoat, vCoat).rgb, texture(uEye, clamp(vCoat - vec2(2.0, 0.0), 0.0, 1.0)).rgb, step(1.5, vCoat.x)); // coordinates past 1.5 mean the eye picture
   if (uMode > 0.5) { vec2 g = floor(vCoat * 64.0); float q = mod(g.x + g.y, 2.0); c = mix(vec3(vCoat, 0.35), vec3(1.0), q * 0.45); }
   vec4 o = vec4(c * s.rgb, s.a);
   finalColor = k + o * (1.0 - k.a);
@@ -44,22 +45,31 @@ export class Cat {
   private current: Built | null = null
   private wanted = ''
   tweak: Tweak = {}
+  private looks: Body = newBody()
+  private eyes = Object.assign(document.createElement('canvas'), { width: 256, height: 256 })
+  private eyeSource: CanvasSource
   joints: { x: number; y: number; parent: number; name: string }[] = []
   grounded: Record<string, boolean> = {}
   uvView = false
   wireView = false
 
-  constructor(readonly lib: RigLibrary, private coat: TextureSource) {}
+  constructor(readonly lib: RigLibrary, private coat: TextureSource) { this.eyeSource = new CanvasSource({ resource: this.eyes, autoGenerateMipmaps: true, scaleMode: 'linear', mipmapFilter: 'linear' }); void this.drawEyes() }
+
+  get body() { return this.looks }
+  set body(b: Body) { const was = this.looks; if (b === was) return; this.looks = b; if (b.pupil !== was.pupil || b.eyes.join() !== was.eyes.join()) void this.drawEyes() }
+  private async drawEyes() { const px = await this.lib.eye(); drawEye(this.eyes.getContext('2d')!, px, this.looks.eyes, this.looks.pupil); this.eyeSource.update() }
+  /** The skeleton in use, for the current face and pose. */
+  get bones() { return this.lib.skeleton.poses[`${this.looks.face}-${this.motion.pose}`].bones }
 
   face(d: Compass, instant = false) { this.want = d; if (instant) this.dir = d }
   get facing() { return this.want }
   get mirrored() { return !!MIRROR[this.dir] }
 
-  preload(pose = 'stand') { return Promise.all(Object.keys(this.lib.skeleton.dirs).map(d => this.build(pose, d))) }
+  preload(pose = 'stand') { return Promise.all(Object.keys(this.lib.skeleton.dirs).map(d => this.build(this.looks.face, pose, d))) }
 
-  private async build(pose: string, dir: string) {
-    const id = pose + '-' + dir, had = this.built.get(id); if (had) return had
-    const view = await this.lib.view(pose, dir), again = this.built.get(id); if (again) return again
+  private async build(face: string, pose: string, dir: string) {
+    const id = `${face}-${pose}-${dir}`, had = this.built.get(id); if (had) return had
+    const view = await this.lib.view(face, pose, dir), again = this.built.get(id); if (again) return again
     const parts = view.rig.parts, n = parts.reduce((a, p) => a + p.x.length, 0), C = this.lib.skeleton.coat, A = this.lib.skeleton
     const pos = new Float32Array(n * 2), rest = new Float32Array(n * 3), art = new Float32Array(n * 2), coat = new Float32Array(n * 2), uv = new Float32Array(n * 2), fade = new Float32Array(n), bi = new Uint8Array(n * 4), bw = new Float32Array(n * 4)
     const paint: number[] = [], all: number[] = [], ranges: Built['ranges'] = []; let o = 0
@@ -71,13 +81,13 @@ export class Cat {
         coat.set([p.u[i], p.v[i]], k * 2); uv.set([p.u[i] / C, p.v[i] / C], k * 2); fade[k] = p.f[i]
         for (let q = 0; q < p.w[i].length / 2; q++) { bi[k * 4 + q] = p.w[i][q * 2]; bw[k * 4 + q] = p.w[i][q * 2 + 1] } }
       for (const t of p.skirt) all.push(t + o); for (const t of p.tris) all.push(t + o)
-      if (p.u[0] >= 0) for (const t of p.tris) paint.push(t + o)
+      if (p.u[0] >= 0 && p.name !== 'eyes') for (const t of p.tris) paint.push(t + o)
       ranges.push({ name: p.name, a: o, b: o + p.x.length }); o += p.x.length
     }
     const buffer = new Buffer({ data: pos, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, shrinkToFit: false })
     const geometry = new Geometry({ attributes: { aPosition: { buffer, format: 'float32x2' }, aArt: { buffer: art, format: 'float32x2' }, aCoat: { buffer: uv, format: 'float32x2' } }, indexBuffer: new Uint32Array(all) })
     const uniforms = new UniformGroup({ uMirror: { value: 0, type: 'f32' }, uMode: { value: 0, type: 'f32' } })
-    const shader = new Shader({ glProgram: GlProgram.from({ vertex, fragment, name: 'cat' }), resources: { uShape: view.shape.source, uInk: view.ink.source, uCoat: this.coat, own: uniforms } })
+    const shader = new Shader({ glProgram: GlProgram.from({ vertex, fragment, name: 'cat' }), resources: { uShape: view.shape.source, uInk: view.ink.source, uCoat: this.coat, uEye: this.eyeSource, own: uniforms } })
     const mesh = new Mesh({ geometry, shader }); mesh.visible = false; mesh.cullable = false
     this.container.addChild(mesh)
     const b: Built = { view, mesh, pos, buffer, rest, bi, bw, coat, fade, paintTris: new Uint32Array(paint), allTris: new Uint32Array(all), ranges, uniforms }
@@ -92,17 +102,17 @@ export class Cat {
   }
 
   refresh() {
-    const dir = MIRROR[this.dir] ?? this.dir, id = this.motion.pose + '-' + dir
+    const dir = MIRROR[this.dir] ?? this.dir, face = this.looks.face, id = `${face}-${this.motion.pose}-${dir}`
     this.wanted = id
     const b = this.built.get(id)
-    if (b) this.show(b); else void this.build(this.motion.pose, dir).then(x => { if (this.wanted === id) { this.show(x); this.skin(x) } })
+    if (b) this.show(b); else void this.build(face, this.motion.pose, dir).then(x => { if (this.wanted === id) { this.show(x); this.skin(x) } })
     if (this.current) this.skin(this.current)
   }
   private show(b: Built) { if (this.current !== b) { if (this.current) { this.current.mesh.visible = false; if (this.current.wire) this.current.wire.visible = false } b.mesh.visible = true; this.current = b } }
 
   private skin(b: Built) {
-    const S = this.lib.skeleton, bones = S.poses[b.view.rig.pose].bones, a = (S.dirs[b.view.rig.dir] * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a), cp = Math.cos(S.pitch), sp = Math.sin(S.pitch)
-    const mirror = this.mirrored, m = { ...this.motion, pose: b.view.rig.pose as 'stand' | 'sit' }, { mats, joints, grounded } = solve(bones, m, mirror, this.tweak), K = S.scale
+    const S = this.lib.skeleton, bones = S.poses[`${b.view.rig.face}-${b.view.rig.pose}`].bones, a = (S.dirs[b.view.rig.dir] * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a), cp = Math.cos(S.pitch), sp = Math.sin(S.pitch)
+    const mirror = this.mirrored, m = { ...this.motion, pose: b.view.rig.pose as 'stand' | 'sit' }, { mats, joints, grounded } = solve(bones, m, mirror, this.tweak, TAILS[this.looks.tail]), K = S.scale
     // Collapse (view -> cat -> posed -> view) into one 2x4 matrix per bone, so skinning is a plain weighted sum.
     const A = mats.map(q => { const rx = [ca * q[0] + sa * q[4], ca * q[1] + sa * q[5], ca * q[2] + sa * q[6], ca * q[3] + sa * q[7]], gy = [sa * q[0] - ca * q[4], sa * q[1] - ca * q[5], sa * q[2] - ca * q[6], sa * q[3] - ca * q[7]]
       const ry = [0, 1, 2, 3].map(i => gy[i] * sp - q[8 + i] * cp)
@@ -113,7 +123,7 @@ export class Cat {
       for (let k = 0; k < 4; k++) { const w = bw[i * 4 + k]; if (!w) break; const M = A[bi[i * 4 + k]]; X += w * (M[0] * x + M[1] * y + M[2] * d + M[3]); Y += w * (M[4] * x + M[5] * y + M[6] * d + M[7]) }
       pos[i * 2] = X * K; pos[i * 2 + 1] = Y * K }
     const shut = blinking(this.motion.time)
-    for (const r of b.ranges) if (r.name === (shut ? 'eyes' : 'blink')) pos.fill(0, r.a * 2, r.b * 2)
+    for (const r of b.ranges) if (shut ? r.name === 'eyes' || r.name === 'lash' : r.name === 'blink') pos.fill(0, r.a * 2, r.b * 2)
     b.buffer.update()
     b.mesh.scale.x = mirror ? -1 : 1
     b.uniforms.uniforms.uMirror = mirror ? 1 : 0; b.uniforms.uniforms.uMode = this.uvView ? 1 : 0

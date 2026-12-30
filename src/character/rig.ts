@@ -2,7 +2,7 @@ import { strFromU8, unzlibSync } from 'fflate'
 import { ImageSource, Texture } from 'pixi.js'
 
 export interface PartMesh { name: string; x: number[]; y: number[]; d: number[]; u: number[]; v: number[]; f: number[]; w: number[][]; skirt: number[]; tris: number[] }
-export interface RigFile { pose: string; dir: string; parts: PartMesh[] }
+export interface RigFile { face: string; pose: string; dir: string; parts: PartMesh[] }
 export interface BoneDef { name: string; parent: string | null; rest: [number, number, number] }
 export interface Skeleton {
   art: number; scale: number; origin: [number, number]; pitch: number; coat: number
@@ -19,9 +19,10 @@ export const MIRROR: Partial<Record<Compass, Compass>> = { SW: 'SE', W: 'E', NW:
 
 /** Everything needed to draw one kind of cat. Views load on demand and are shared by all cats. */
 /** The single-file build embeds everything here; a normal build leaves it unset and loads files. */
-declare global { interface Window { __cat?: { rig: Record<string, string>; art: Record<string, string>; skeleton: Skeleton; sheets: Record<string, Sheet>; coats?: Record<string, string>; patterns?: Record<string, string> } } }
+declare global { interface Window { __cat?: { eye: string; rig: Record<string, string>; art: Record<string, string>; skeleton: Skeleton; sheets: Record<string, Sheet>; coats?: Record<string, string>; patterns?: Record<string, string> } } }
 const bytes = (b: string) => Uint8Array.from(atob(b), c => c.charCodeAt(0))
 export class RigLibrary {
+  private iris?: Promise<Uint8ClampedArray>
   private views = new Map<string, Promise<View>>()
   private constructor(readonly base: string, readonly skeleton: Skeleton, readonly sheets: Record<string, Sheet>) {}
   static async load(base: string) {
@@ -30,8 +31,14 @@ export class RigLibrary {
     const [s, a] = await Promise.all([get('skeleton.json'), get('art/sheets.json')])
     return new RigLibrary(base, s, a)
   }
-  view(pose: string, dir: string): Promise<View> {
-    const id = `${pose}-${dir}`; let v = this.views.get(id)
+  /** The pixels of the model's eye picture, 256 x 256. */
+  eye() {
+    return (this.iris ??= (async () => { const img = new Image(), kept = window.__cat?.eye
+      if (kept) { img.src = 'data:image/webp;base64,' + kept; await img.decode() } else { const r = await fetch(this.base + 'eye.webp'); if (!r.ok) throw new Error(`Could not load the eyes (${r.status})`); const u = URL.createObjectURL(await r.blob()); img.src = u; await img.decode(); URL.revokeObjectURL(u) }
+      const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')!; g.drawImage(img, 0, 0); return g.getImageData(0, 0, 256, 256).data })())
+  }
+  view(face: string, pose: string, dir: string): Promise<View> {
+    const id = `${face}-${pose}-${dir}`; let v = this.views.get(id)
     if (!v) {
       const tex = async (k: string) => { // fetched as data, so it also works inside sandboxed pages
         const kept = window.__cat?.art[`${id}.${k}`]; const img = new Image()
