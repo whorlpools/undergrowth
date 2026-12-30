@@ -3,7 +3,7 @@
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 const cfg = JSON.parse(readFileSync('public/cat/skeleton.json', 'utf8')), A: number = cfg.art, W = 1024, PAD = 3
-const checkOnly = process.argv.includes('--check'), OVER = ['eyes', 'blink', 'whiskers']
+const checkOnly = process.argv.includes('--check'), OVER = ['eyes', 'whiskers']
 const problems: string[] = [], rects: any = {}
 mkdirSync('public/cat/art', { recursive: true })
 await Promise.all(Object.keys(cfg.poses).flatMap(pose => Object.keys(cfg.dirs).map(async dir => {

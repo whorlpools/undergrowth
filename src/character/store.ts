@@ -2,7 +2,7 @@ import { unzlibSync, zlibSync } from 'fflate'
 import { SIZE, toHex, hex, type Coat } from '../coat/Coat'
 
 /** A saved cat. The same record is stored in the browser, exported as a file, and later sent between players. */
-export interface CharacterFile { format: 'undergrowth-cat'; version: 1; id: string; name: string; updated: string; coat: { atlas: 'adult-1'; size: number; base: string; paint: string } }
+export interface CharacterFile { format: 'undergrowth-cat'; version: 2; id: string; name: string; updated: string; coat: { atlas: 'adult-2'; size: number; skin: string; base: string; paint: string } }
 
 const pipe = async (d: Uint8Array, t: CompressionStream | DecompressionStream) => new Uint8Array(await new Response(new Blob([d as BlobPart]).stream().pipeThrough(t as any)).arrayBuffer())
 // The browser's own compressor runs off the main thread. Safari before 16.4 lacks it, so fall back to script.
@@ -13,16 +13,18 @@ export const newId = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomV
 
 export async function pack(id: string, name: string, coat: Coat): Promise<CharacterFile> {
   const raw = new Uint8Array(coat.paint) // snapshot, so painting can go on while it compresses
-  const base = toHex(coat.base)
-  return { format: 'undergrowth-cat', version: 1, id, name, updated: new Date().toISOString(), coat: { atlas: 'adult-1', size: SIZE, base, paint: b64(await squeeze(raw)) } }
+  const base = toHex(coat.base), skin = coat.skin
+  return { format: 'undergrowth-cat', version: 2, id, name, updated: new Date().toISOString(), coat: { atlas: 'adult-2', size: SIZE, skin, base, paint: b64(await squeeze(raw)) } }
 }
+/** False for cats painted before the coat map changed. They stay saved, but cannot be worn. */
+export const usable = (f: CharacterFile) => f?.version === 2 && f.coat?.atlas === 'adult-2' && f.coat.size === SIZE
 export async function unpack(f: CharacterFile) {
   if (f?.format !== 'undergrowth-cat') throw new Error('That file is not an Undergrowth cat.')
-  if (f.version !== 1 || f.coat?.atlas !== 'adult-1' || f.coat.size !== SIZE) throw new Error('That cat was made for a different coat map, so its markings would not line up.')
-  if (!/^#[0-9a-f]{6}$/i.test(f.coat.base)) throw new Error('That cat file is damaged.')
+  if (!usable(f)) throw new Error('That cat was painted on the earlier body, so its markings would not line up on this one.')
+  if (!/^#[0-9a-f]{6}$/i.test(f.coat.base) || !/^[A-Za-z]{0,30}$/.test(f.coat.skin)) throw new Error('That cat file is damaged.')
   const paint = await expand(Uint8Array.from(atob(f.coat.paint), c => c.charCodeAt(0)))
   if (paint.length !== SIZE * SIZE * 4) throw new Error('That cat file is damaged.')
-  return { id: String(f.id), name: String(f.name).slice(0, 40), base: hex(f.coat.base), paint }
+  return { id: String(f.id), name: String(f.name).slice(0, 40), skin: f.coat.skin, base: hex(f.coat.base), paint }
 }
 
 const open = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('undergrowth', 1); r.onupgradeneeded = () => r.result.createObjectStore('cats', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })

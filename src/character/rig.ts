@@ -4,10 +4,9 @@ import { ImageSource, Texture } from 'pixi.js'
 export interface PartMesh { name: string; x: number[]; y: number[]; d: number[]; u: number[]; v: number[]; f: number[]; w: number[][]; skirt: number[]; tris: number[] }
 export interface RigFile { pose: string; dir: string; parts: PartMesh[] }
 export interface BoneDef { name: string; parent: string | null; rest: [number, number, number] }
-export interface Chart { x: number; y: number; k: number; disc?: boolean; label: string }
 export interface Skeleton {
   art: number; scale: number; origin: [number, number]; pitch: number; coat: number
-  dirs: Record<string, number>; charts: Record<string, Chart>; outlines: Record<string, [number, number][]>
+  dirs: Record<string, number>; coats: [string, string][]; outlines: Record<string, [number, number][]>
   poses: Record<string, { bones: BoneDef[] }>
 }
 export interface Sheet { w: number; h: number; parts: Record<string, [number, number, number, number]> }
@@ -20,7 +19,7 @@ export const MIRROR: Partial<Record<Compass, Compass>> = { SW: 'SE', W: 'E', NW:
 
 /** Everything needed to draw one kind of cat. Views load on demand and are shared by all cats. */
 /** The single-file build embeds everything here; a normal build leaves it unset and loads files. */
-declare global { interface Window { __cat?: { rig: Record<string, string>; art: Record<string, string>; skeleton: Skeleton; sheets: Record<string, Sheet> } } }
+declare global { interface Window { __cat?: { rig: Record<string, string>; art: Record<string, string>; skeleton: Skeleton; sheets: Record<string, Sheet>; coats?: Record<string, string> } } }
 const bytes = (b: string) => Uint8Array.from(atob(b), c => c.charCodeAt(0))
 export class RigLibrary {
   private views = new Map<string, Promise<View>>()

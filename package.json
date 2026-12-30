@@ -8,7 +8,7 @@
     "rig": "sh tools/bake-all.sh && node tools/bake.ts --only=none && node tools/pack.ts && node tools/templates.ts",
     "art:check": "node tools/pack.ts --check",
     "art:pack": "node tools/pack.ts",
-    "art:standins": "sh tools/bake-all.sh --art",
+    "art:model": "sh tools/bake-all.sh --art && node tools/bake.ts --only=none --coats",
     "verify": "node tools/verify.ts",
     "standalone": "npm run build && node tools/standalone.ts"
   },

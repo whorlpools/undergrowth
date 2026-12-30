@@ -7,10 +7,10 @@ import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js'
 import { Cat, type Posed } from './character/Cat'
 import { COMPASS, RigLibrary, type Compass } from './character/rig'
 import { RUN, WALK } from './character/motion'
-import { deleteCat, listCats, newId, pack, saveCat, unpack, type CharacterFile } from './character/store'
+import { deleteCat, listCats, newId, pack, saveCat, unpack, usable, type CharacterFile } from './character/store'
 import { Coat, SIZE, hex, toHex } from './coat/Coat'
 import { Painter, type Brush } from './coat/Painter'
-import { PATTERNS, drawPattern, patternBase } from './coat/patterns'
+import { loadSkin } from './coat/skins'
 import { Input } from './input'
 import { drawOverlay } from './lab/overlay'
 import { World } from './world/World'
@@ -27,8 +27,9 @@ try { await app.init({ preference: 'webgl', resizeTo: window, antialias: (device
 $('#stage').append(app.canvas)
 
 // ------------------------------------------------------------------ state
-const lib = await RigLibrary.load(import.meta.env.BASE_URL + 'cat/'), SK = lib.skeleton
-const coat = new Coat(), painter = new Painter(coat), input = new Input()
+const FILES = import.meta.env.BASE_URL + 'cat/', lib = await RigLibrary.load(FILES), SK = lib.skeleton
+const coat = new Coat(); coat.fetchSkin = (skin, base) => loadSkin(FILES, skin, base)
+const painter = new Painter(coat), input = new Input()
 let mode: Mode = 'paint', tool: Tool = 'brush', gait: 'still' | 'walk' | 'run' | 'sit' = 'still', flat = false
 let id: string = newId(), catName = 'Unnamed cat', playing = true, tempo = 1, bone = ''
 const brush: Brush = { size: 34, hardness: 0.75, opacity: 1, colour: hex('#5b3426'), erase: false, mirror: true }
@@ -44,7 +45,7 @@ const lines = new Graphics(); map.addChild(new Sprite(new Texture({ source: coat
 for (const pts of Object.values(SK.outlines)) lines.poly(pts.flat())
 lines.stroke({ width: 4, color: 0x2b2529, alpha: 0.75 })
 { const c = document.createElement('canvas'), g = c.getContext('2d')!; c.width = c.height = SIZE / 2; g.scale(0.5, 0.5); g.fillStyle = '#8b9a6e'; g.fillRect(0, 0, SIZE, SIZE); g.globalCompositeOperation = 'destination-out'; for (const pts of Object.values(SK.outlines)) { g.beginPath(); pts.forEach(q => g.lineTo(...q)); g.fill() }
-  const dim = new Sprite(Texture.from(c)); dim.scale.set(2); dim.alpha = 0.85; map.addChildAt(dim, 1) }
+  const dim = new Sprite(Texture.from(c)); dim.scale.set(2); dim.alpha = 1; map.addChildAt(dim, 1) }
 
 const K = 0.3, hero = new Cat(lib, coat.source), heroShade = new Sprite({ texture: shade.texture, anchor: 0.5 })
 hero.container.scale.set(K); heroShade.width = 560 * K; heroShade.height = 200 * K
@@ -120,7 +121,7 @@ const status = (s: string) => ($('#status').textContent = s)
 const save = () => { clearTimeout(timer); timer = 0; return (saving = saving.then(async () => { status('Saving…'); try { await soon(saveCat(await pack(id, catName, coat))); try { localStorage.setItem('undergrowth-last', id) } catch { /* private mode */ } status('Saved on this device') } catch { status('Can’t save here') } })) }
 coat.onChange = () => { sync(); if (!ready) return; status('Editing…'); clearTimeout(timer); timer = window.setTimeout(save, 900) }
 document.addEventListener('visibilitychange', () => { if (document.hidden && timer) void save() })
-async function load(f: CharacterFile, asNew = false) { if (timer) await save(); const c = await unpack(f); id = asNew ? newId() : c.id; catName = c.name; coat.replace(c.paint, c.base, false); coat.clearHistory(); $('#name').textContent = catName; await save(); sync() }
+async function load(f: CharacterFile, asNew = false) { if (timer) await save(); const c = await unpack(f); id = asNew ? newId() : c.id; catName = c.name; await coat.replace(c.paint, c.skin, c.base, false); coat.clearHistory(); $('#name').textContent = catName; await save(); sync() }
 
 declare global { interface Window { claude?: { use?: (n: string) => Promise<any> } } }
 const embedded = (() => { try { return window.self !== window.top } catch { return true } })()
@@ -203,12 +204,12 @@ addEventListener('keydown', e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.targe
 
 const box = $<HTMLDialogElement>('#box')
 box.addEventListener('click', e => { if (e.target === box) box.close() })
-function coats() { // starter coats replace the painting; one Undo brings the old one back
-  box.innerHTML = `<h2>Coats</h2><div class="grid">${PATTERNS.map((p, i) => `<button data-i="${i}">${p.name}</button>`).join('')}<button id="lucky">Surprise me</button></div><h3>Base fur colour</h3><input type="color" id="base" aria-label="Base fur colour" value="${toHex(coat.base)}"><p>A starter coat replaces your painting. Undo brings it back.</p><button id="shut">Close</button>`
-  const put = (p: typeof PATTERNS[number], s: number) => { box.close(); coat.replace(drawPattern(p, SK.charts, SK.outlines, s), patternBase(p)) }
-  box.querySelectorAll<HTMLElement>('[data-i]').forEach(b => (b.onclick = () => put(PATTERNS[+b.dataset.i!], 1)))
-  $('#lucky').onclick = () => { const h = (l: number, s = 0.4) => { const a = Math.random() * 60 + 5, f = (n: number) => { const k = (n + a / 30) % 12; return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))) }; return toHex([f(0), f(8), f(4)]) }; put({ ...PATTERNS[Math.floor(Math.random() * 4)], base: h(0.45 + Math.random() * 0.35), dark: h(0.12 + Math.random() * 0.2), light: h(0.93) }, 1 + Math.floor(Math.random() * 999)) }
-  let edit = false; const b = $<HTMLInputElement>('#base'); b.oninput = () => { if (!edit) { coat.beginEdit(); edit = true } coat.setBase(hex(b.value)) }; box.onclose = () => { if (edit) coat.endEdit(); edit = false }
+function coats() { // ready-made coats replace the painting; one Undo brings the old one back
+  const n = SK.coats.length, thumb = window.__cat?.coats?.thumbs ? 'data:image/webp;base64,' + window.__cat.coats.thumbs : FILES + 'coats/thumbs.webp'
+  box.innerHTML = `<h2>Coats</h2><div class="grid coats">${SK.coats.map(([k, name], i) => `<button data-skin="${k}" aria-pressed="${coat.skin === k}"><i style="background-image:url(${thumb});background-size:${n * 100}% 100%;background-position:${(100 * i) / (n - 1)}% 0"></i>${name}</button>`).join('')}</div><h3>Plain fur in any colour</h3><input type="color" id="base" aria-label="Plain fur colour" value="${toHex(coat.base)}"><p>Picking a coat clears your painting. Undo brings it back.</p><button id="shut">Close</button>`
+  box.querySelectorAll<HTMLElement>('[data-skin]').forEach(b => (b.onclick = async () => { try { await coat.replace(null, b.dataset.skin!, coat.base); box.close() } catch (x) { note((x as Error).message) } }))
+  let edit = false, frame = 0; const b = $<HTMLInputElement>('#base'); b.oninput = () => { if (!edit) { coat.beginEdit(); edit = true } cancelAnimationFrame(frame); frame = requestAnimationFrame(() => void coat.setBase(hex(b.value))) }
+  box.onclose = async () => { if (edit) { edit = false; cancelAnimationFrame(frame); await coat.setBase(hex(b.value)); coat.endEdit() } }
   $('#shut').onclick = () => box.close(); box.showModal()
 }
 async function cats() {
@@ -220,7 +221,7 @@ async function cats() {
   const bring = async (t: string) => { try { await load(JSON.parse(t), true); box.close(); hint(`${esc(catName)} has arrived.`) } catch (x) { note(x instanceof SyntaxError ? 'That is not an Undergrowth cat.' : (x as Error).message) } }
   $('#imp').onclick = () => { $('#bring').hidden = !$('#bring').hidden }; $('#pickfile').onclick = () => $('#file').click(); $('#paste').oninput = e => { const t = (e.target as HTMLTextAreaElement).value.trim(); if (t.endsWith('}')) void bring(t) }
   $<HTMLInputElement>('#file').onchange = async e => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) await bring(await f.text()) }
-  $('#new').onclick = async () => { await save(); id = newId(); catName = 'Unnamed cat'; $('#name').textContent = catName; coat.replace(drawPattern(PATTERNS[4], SK.charts, SK.outlines), patternBase(PATTERNS[4]), false); coat.clearHistory(); await save(); sync(); box.close() }
+  $('#new').onclick = async () => { await save(); id = newId(); catName = 'Unnamed cat'; $('#name').textContent = catName; await coat.replace(null, 'White', coat.base, false); coat.clearHistory(); await save(); sync(); box.close() }
   box.querySelectorAll<HTMLElement>('[data-id]').forEach(b => (b.onclick = async () => { const c = all.find(q => q.id === b.dataset.id); if (c && c.id !== id) try { await load(c) } catch (x) { return note((x as Error).message) } box.close() }))
   box.querySelectorAll<HTMLElement>('[data-del]').forEach(b => (b.onclick = async () => { if (b.textContent !== 'Sure?') { b.textContent = 'Sure?'; return } await deleteCat(b.dataset.del!); void cats() }))
   $('#shut').onclick = () => box.close(); box.onclose = null; if (!box.open) box.showModal()
@@ -254,7 +255,7 @@ app.ticker.add(t => {
 // ------------------------------------------------------------------ start
 await Promise.all([lib.view('stand', 'SE'), Promise.race([document.fonts.ready, new Promise(ok => setTimeout(ok, 1500))])])
 let back: CharacterFile | undefined
-try { const all = await soon(listCats()); let lastId: string | null = null; try { lastId = localStorage.getItem('undergrowth-last') } catch { /* private mode */ } back = all.find(c => c.id === lastId) ?? all[0] } catch { /* storage blocked */ }
-try { if (!back) throw 0; const c = await unpack(back); id = c.id; catName = c.name; coat.replace(c.paint, c.base, false); status('Saved on this device') } catch { const p = PATTERNS[0]; coat.replace(drawPattern(p, SK.charts, SK.outlines), patternBase(p), false); status('Not saved yet') }
+try { const all = await soon(listCats()); let lastId: string | null = null; try { lastId = localStorage.getItem('undergrowth-last') } catch { /* private mode */ } const fits = all.filter(usable); back = fits.find(c => c.id === lastId) ?? fits[0] } catch { /* storage blocked */ }
+try { if (!back) throw 0; const c = await unpack(back); id = c.id; catName = c.name; await coat.replace(c.paint, c.skin, c.base, false); status('Saved on this device') } catch { await coat.replace(null, 'GingerTabby', coat.base, false); status('Not saved yet') }
 $('#name').textContent = catName; ready = true; $('#oops').remove(); setMode('paint'); void cat.preload('stand')
 ;(window as any).__lab = { app, cat, hero, coat, painter, at, SK, layout, rig } // used by tools/verify.ts

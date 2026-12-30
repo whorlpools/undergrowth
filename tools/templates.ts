@@ -3,7 +3,7 @@ import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 const cfg = JSON.parse(readFileSync('public/cat/skeleton.json', 'utf8')), A: number = cfg.art, [OX, OY] = cfg.origin
 const JOINT: Record<string, string> = { F0: 'shoulder', F1: 'elbow', F2: 'wrist', F3: 'paw', H0: 'hip', H1: 'knee', H2: 'hock', H3: 'paw' }
-const bonesFor = (n: string) => n.startsWith('leg') ? [0, 1, 2, 3].map(i => n.slice(3) + i) : n === 'torso' ? ['pelvis', 'root', 'chest', 'neck'] : n === 'tail' ? [1, 2, 3, 4, 5].map(i => 'tail' + i) : n.startsWith('ear') ? [n] : ['head']
+const bonesFor = (n: string) => n.startsWith('leg') ? [0, 1, 2, 3].map(i => n.slice(3) + i) : n === 'torso' ? ['pelvis', 'root', 'chest', 'neck'] : n === 'tail' ? ['tail1', 'tail2', 'tail3'] : n === 'tip' ? ['tail3', 'tail4', 'tail5'] : n.startsWith('ear') ? [n] : ['head']
 await Promise.all(Object.keys(cfg.poses).flatMap(pose => Object.keys(cfg.dirs).map(async dir => {
   const out = `templates/${pose}/${dir}`; mkdirSync(out, { recursive: true })
   const rig = JSON.parse(readFileSync(`public/cat/rig/${pose}-${dir}.json`, 'utf8')), a = cfg.dirs[dir] * Math.PI / 180, sp = Math.sin(cfg.pitch), cp = Math.cos(cfg.pitch), all = createCanvas(A, A).getContext('2d')
@@ -22,6 +22,5 @@ await Promise.all(Object.keys(cfg.poses).flatMap(pose => Object.keys(cfg.dirs).m
   writeFileSync(`${out}/00-assembled.png`, all.canvas.toBuffer('image/png'))
 })))
 const S = cfg.coat, c = createCanvas(S, S).getContext('2d')
-for (const [n, pts] of Object.entries(cfg.outlines) as [string, number[][]][]) { c.beginPath(); pts.forEach(p => c.lineTo(p[0], p[1])); c.closePath(); c.fillStyle = '#a8d5e8'; c.fill(); c.strokeStyle = '#d2445a'; c.lineWidth = 3; c.stroke()
-  const ch = cfg.charts[n.replace(/R$/, 'L')], y = /R$/.test(n) ? S - ch.y : ch.y; c.fillStyle = '#222'; c.font = '26px sans-serif'; c.fillText(/R$/.test(n) ? ch.label.replace('Left', 'Right') : ch.label, ch.x + 60, y - 14); c.font = '18px sans-serif'; c.fillText(ch.disc ? 'centre: nose, right: forehead, left: chin' : n === 'torso' ? 'rump to neck, spine on the centre line' : n === 'tail' ? 'base to tip' : n.startsWith('ear') ? 'base to tip' : 'top to paw, outside on the centre line', ch.x + 60, y + 14) }
+for (const [n, pts] of Object.entries(cfg.outlines) as [string, number[][]][]) { c.beginPath(); pts.forEach(p => c.lineTo(p[0], p[1])); c.closePath(); c.fillStyle = '#a8d5e8'; c.fill(); c.strokeStyle = '#d2445a'; c.lineWidth = 3; c.stroke(); c.fillStyle = '#222'; c.font = '30px sans-serif'; c.fillText(n === 'left' ? 'Left side of the cat' : 'Right side (upside down)', 800, n === 'left' ? 560 : S - 540) }
 c.setLineDash([14, 10]); c.strokeStyle = '#888'; c.beginPath(); c.moveTo(0, S / 2); c.lineTo(S, S / 2); c.stroke(); writeFileSync('templates/coat-map.png', c.canvas.toBuffer('image/png'))

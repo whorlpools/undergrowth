@@ -10,8 +10,8 @@ let bad = 0; const say = (ok: boolean, t: string) => { if (!ok) bad++; console.l
 const r = await p.evaluate(async () => {
   const { app, cat, coat, painter, SK } = (window as any).__lab, sleep = (n: number) => new Promise(q => setTimeout(q, n))
   await cat.preload('stand'); await cat.preload('sit'); app.ticker.stop()
-  const spots: any = { leftFlank: [330, 850], rightFlank: [330, 1200], back: [350, 1030], leftThigh: [260, 290], rightShoulder: [960, 1755], tail: [1690, 1024], forehead: [1240, 1024], leftCheek: [1065, 812] }
-  const colours = [[255, 0, 255], [0, 255, 255], [0, 0, 255], [255, 255, 0], [0, 255, 0], [255, 0, 0], [0, 128, 255], [128, 0, 255]]
+  const spots: any = { leftFlank: [901, 562], rightFlank: [901, 1486], back: [950, 505], leftThigh: [1155, 763], rightShoulder: [742, 1423], tail: [1516, 435], forehead: [392, 175], leftCheek: [498, 350], rightThigh: [1155, 1285], leftShoulder: [742, 625] }
+  const colours = [[255, 0, 255], [0, 255, 255], [0, 0, 255], [255, 255, 0], [0, 255, 0], [255, 0, 0], [0, 128, 255], [128, 0, 255], [128, 255, 0], [0, 255, 128]]
   coat.beginEdit(); Object.values(spots).forEach((s: any, i) => { for (let y = s[1] - 30; y < s[1] + 30; y++) for (let x = s[0] - 30; x < s[0] + 30; x++) { coat.touch(Math.floor(y / 64) * 32 + Math.floor(x / 64)); coat.paint.set([...colours[i], 255], (y * 2048 + x) * 4) } }); coat.endEdit(); coat.flush(app.renderer)
   // where on the drawing does a coat point land, if it is visible?
   const find = (P: any, u: number, v: number) => { if (P.mirror) v = 2048 - v; const { pos, coat: C, tris } = P; for (let t = 0; t < tris.length; t += 3) { const [i, j, k] = [tris[t] * 2, tris[t + 1] * 2, tris[t + 2] * 2], D = (C[j] - C[i]) * (C[k + 1] - C[i + 1]) - (C[k] - C[i]) * (C[j + 1] - C[i + 1]); if (Math.abs(D) < 1e-6) continue; const a = ((u - C[i]) * (C[k + 1] - C[i + 1]) - (C[k] - C[i]) * (v - C[i + 1])) / D, q = ((C[j] - C[i]) * (v - C[i + 1]) - (u - C[i]) * (C[j + 1] - C[i + 1])) / D; if (a >= 0 && q >= 0 && a + q <= 1) return [pos[i] + (pos[j] - pos[i]) * a + (pos[k] - pos[i]) * q, pos[i + 1] + (pos[j + 1] - pos[i + 1]) * a + (pos[k + 1] - pos[i + 1]) * q] } return null }
@@ -21,7 +21,7 @@ const r = await p.evaluate(async () => {
     cat.face(d, true); Object.assign(cat.motion, { pose, speed, phase, crouch: 0, time: 1.2 }); cat.refresh(); await sleep(0); cat.refresh(); app.render()
     const P = cat.posed(), m = P.mirror ? -1 : 1, res = app.renderer.resolution
     Object.entries(spots).forEach(([n, s]: any, i) => { const q = find(P, s[0], s[1]); if (!q) return; const h = painter.pick(P, q[0], q[1]); if (!h || Math.hypot(h[0] - s[0], h[1] - s[1]) > 6) return
-      if ([[9, 0], [-9, 0], [0, 9], [0, -9]].some(k => !painter.pick(P, q[0] + k[0], q[1] + k[1]))) return // edge-on to the viewer: the mark is a sliver under the outline
+      if ([[9, 0], [-9, 0], [0, 9], [0, -9]].some(k => { const g = painter.pick(P, q[0] + k[0], q[1] + k[1]); return !g || Math.abs(g[0] - s[0]) > 30 || Math.abs(g[1] - s[1]) > 30 })) return // edge-on to the viewer or mostly behind something: only a sliver of the mark shows
       const o = cat.container.toGlobal({ x: q[0] * m, y: q[1] }), c = colours[i], tc = c[0] + c[1] + c[2]; let err = 9, got = ''
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       // the ink outline may legitimately cross one sample, so look at a small cross; the 60px mark is far larger than it
@@ -40,7 +40,7 @@ say(r.miss.length === 0 && r.checks > 200, `${r.checks} marking checks across 8 
 say(r.slip < 0.02, `planted paws drift ${(r.slip * 100).toFixed(2)}% of travel speed`); console.log(`     skinning takes ${r.skin.toFixed(2)} ms a frame here, a large mirrored brush step ${r.strokes.toFixed(1)} ms`)
 
 // a real brush stroke, saved, survives a reload byte for byte
-const hash = () => p.evaluate(async () => { const { coat } = (window as any).__lab; return [...new Uint8Array(await crypto.subtle.digest('SHA-256', coat.paint))].join() + coat.base })
+const hash = () => p.evaluate(async () => { const { coat } = (window as any).__lab; return [...new Uint8Array(await crypto.subtle.digest('SHA-256', coat.paint))].join() + coat.base + coat.skin })
 const dirty = await hash(); await p.click('#left'); await p.waitForTimeout(400)
 const c = await p.evaluate(() => { const { rig } = (window as any).__lab; return { x: rig.x, y: rig.y - 230 * rig.scale.y } })
 await p.mouse.move(c.x - 40, c.y); await p.mouse.down(); await p.mouse.move(c.x + 40, c.y + 12, { steps: 8 }); await p.mouse.up(); const painted = await hash(); say(painted !== dirty, 'mouse stroke changes the coat')

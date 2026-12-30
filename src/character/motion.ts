@@ -50,11 +50,11 @@ export function solve(bones: BoneDef[], m: MotionState, mirror: boolean, tweak: 
   local.pelvis = mulR(yawR(sway), mulR(pitchR(-flex), rollR(side * w * (1 - r) * Math.sin(ph) * 0.05)))
   local.chest = mulR(yawR(-sway), pitchR(flex + (sit ? 0.012 * breath : 0)))
   const look = pulse(t, 6.1, 1.9, 11) - pulse(t, 7.7, 2.2, 5)
-  local.neck = mulR(yawR(side * look * 0.1 * (1 - w)), pitchR(0.03 * breath - 0.14 * w - 0.12 * r + 0.045 * w * (1 - r) * Math.sin(2 * ph + 0.6) - flex * 0.7))
-  local.head = mulR(yawR(side * look * 0.16 * (1 - w)), pitchR(0.1 * w + 0.1 * r - 0.03 * w * Math.sin(2 * ph) - flex * 0.3 - 0.12 * crouch))
-  for (const s of ['L', 'R']) { const actual = (s === 'L') === !mirror ? 1 : 2, k = pulse(t, 4.3 + actual, 0.28, actual * 9), o = s === 'L' ? 1 : -1; local['ear' + s] = mulR(rollR(-o * (0.34 * k + 0.1 * r)), pitchR(0.12 * k + 0.38 * r)) }
+  local.neck = mulR(yawR(side * look * 0.1 * (1 - w)), pitchR(0.03 * breath - 0.07 * w - 0.06 * r + 0.03 * w * (1 - r) * Math.sin(2 * ph + 0.6) - flex * 0.7))
+  local.head = mulR(yawR(side * look * 0.16 * (1 - w)), pitchR(0.05 * w + 0.05 * r - 0.03 * w * Math.sin(2 * ph) - flex * 0.3 - 0.12 * crouch))
+  for (const s of ['L', 'R']) { const actual = (s === 'L') === !mirror ? 1 : 2, k = pulse(t, 4.3 + actual, 0.28, actual * 9), o = s === 'L' ? 1 : -1; local['ear' + s] = mulR(rollR(-o * (0.34 * k + 0.1 * r)), pitchR(0.12 * k + 0.14 * r)) }
   for (let i = 1; i <= 5; i++) { const lag = i * 0.62
-    const y = side * (Math.sin(t * 1.25 - lag) * 0.1 * (1 - 0.4 * w) + w * 0.07 * Math.sin(ph - lag)), p = sit ? 0.05 * Math.sin(t * 0.9 - lag) * (i > 2 ? 1.6 : 0.2) : 0.045 * Math.sin(t * 0.8 - lag) + r * (0.2 + 0.09 * Math.sin(ph - lag)) + 0.05 * w
+    const y = side * (Math.sin(t * 1.25 - lag) * 0.1 * (1 - 0.4 * w) + w * 0.07 * Math.sin(ph - lag)), p = sit ? 0.05 * Math.sin(t * 0.9 - lag) * (i > 2 ? 1.6 : 0.2) : 0.045 * Math.sin(t * 0.8 - lag) + r * (0.04 + 0.05 * Math.sin(ph - lag)) + 0.05 * w
     local['tail' + i] = mulR(yawR(y), pitchR(p)) }
   for (const b in tweak) local[b] = mulR(local[b] ?? pitchR(0), pitchR(tweak[b]))
 
