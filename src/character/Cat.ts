@@ -1,5 +1,5 @@
 import { Buffer, BufferUsage, CanvasSource, Container, Geometry, GlProgram, Mesh, Shader, UniformGroup, type TextureSource } from 'pixi.js'
-import { advance, blinking, newMotion, solve, type MotionState, type Tweak } from './motion'
+import { advance, blinking, legSize, newMotion, solve, type MotionState, type Tweak } from './motion'
 import { drawEye, newBody, TAILS, type Body } from './body'
 import { COMPASS, MIRROR, type Compass, type RigLibrary, type View } from './rig'
 
@@ -96,7 +96,7 @@ export class Cat {
 
   /** speed in cat units per second */
   update(dt: number, speed: number, sit: boolean) {
-    advance(this.motion, dt, speed, sit)
+    advance(this.motion, dt, speed, sit, legSize(this.bones))
     if (this.dir !== this.want) { this.turn += dt; if (this.turn > 0.07) { this.turn = 0; const a = COMPASS.indexOf(this.dir), b = COMPASS.indexOf(this.want), d = ((b - a + 12) % 8) - 4; this.dir = COMPASS[(a + (d < 0 ? 7 : 1)) % 8] } } else this.turn = 0.07
     this.refresh()
   }
