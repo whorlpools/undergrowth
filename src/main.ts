@@ -10,7 +10,7 @@ import { FACES, TAILS, type Body, type Face, type Tail } from './character/body'
 import { RUN, WALK } from './character/motion'
 import { deleteCat, listCats, newId, pack, saveCat, unpack, usable, type CharacterFile } from './character/store'
 import { Coat, SIZE, hex, toHex } from './coat/Coat'
-import { EYES, SKINS, randomLook } from './coat/random'
+import { EYES, FURS, SKINS, randomLook } from './coat/random'
 import { Painter, type Brush } from './coat/Painter'
 import { PINK, choices, pictures, plain, type LayerName, type Look } from './coat/look'
 import { loadLook, picture } from './coat/skins'
@@ -41,7 +41,6 @@ let block = 8
 const show = { mesh: false, bones: false, ground: false, uv: false }
 const colours = ['#fbf3e4', '#e9b87a', '#c9713a', '#8a4a2b', '#5b3426', '#2b2529', '#8d8c93', '#d98f99', '#6f86a6', '#7f9a5b']
 
-const furs = ['#fdfaf3', '#f0d9b5', '#e0a765', '#c9713a', '#9a5a35', '#5b3426', '#2b2529', '#5d5c64', '#9c9ca4', '#c9b8a8', '#d98f99', '#6f86a6', '#7f9a5b']
 
 // ------------------------------------------------------------------ scenes
 const studio = new Container(), rig = new Container(), overlay = new Graphics(), ring = new Graphics(), map = new Container()
@@ -158,7 +157,7 @@ const TABS: [Slot, string][] = [['body', 'Body'], ['base', 'Base'], ['second', '
 const starter = (): Look => ({ ...plain(hex('#e0a765')), second: { pattern: 'stripes', colour: hex('#b5642f') }, unders: { pattern: 'bib', colour: hex('#fdfaf3') } })
 const chosen = () => (slot === 'body' ? '' : slot === 'base' ? coat.look.skin : coat.look[slot].pattern)
 const tint = () => toHex(slot === 'body' ? (part === 'eyes' ? coat.look.body.eyes : coat.look[part] ?? PINK) : slot === 'base' ? coat.look.base : coat.look[slot].colour)
-const swatches = () => (slot !== 'body' ? furs : part === 'eyes' ? EYES : SKINS)
+const swatches = () => (slot !== 'body' ? FURS : part === 'eyes' ? EYES : SKINS)
 function coatPanel(p: HTMLElement) {
   const chip = (key: string, name: string, sheet: string, i: number, n: number) => `<button data-fur="${key}" aria-pressed="false"><i style="background-image:url(${sheet});background-size:${n * 100}% 100%;background-position:${(100 * i) / (n - 1)}% 0"></i>${name}</button>`
   const drawn = picture(FILES, 'patterns', 'thumbs'), ready = picture(FILES, 'coats', 'thumbs'), one = (k: string, name: string) => chip(k, name, drawn, pictures.indexOf(k), pictures.length)
@@ -192,7 +191,7 @@ let mixing = false, mixFrame = 0, mix = () => coat.look
 const blend = () => { mixFrame = 0; coat.setLook(mix()).catch(() => {}) }
 function dragging(next: () => Look) { if (!mixing) { mixing = true; coat.beginEdit() } mix = next; if (!mixFrame) mixFrame = requestAnimationFrame(() => { blend(); syncCoat() }) }
 function settle() { if (!mixing) return; mixing = false; if (mixFrame) { cancelAnimationFrame(mixFrame); blend() } coat.endEdit() }
-$('#random').innerHTML = icon(I.dice) + 'Random'; $('#random').onclick = () => { settle(); void change(randomLook(furs, SK.coats.map(c => c[0]))) }
+$('#random').innerHTML = icon(I.dice) + 'Random'; $('#random').onclick = () => { settle(); void change(randomLook()) }
 
 function panel() {
   const p = $('#panel')
