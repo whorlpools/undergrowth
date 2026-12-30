@@ -9,6 +9,7 @@
     "art:check": "node tools/pack.ts --check",
     "art:pack": "node tools/pack.ts",
     "art:model": "sh tools/bake-all.sh --art && node tools/bake.ts --only=none --coats",
+    "patterns": "node tools/patterns.ts",
     "verify": "node tools/verify.ts",
     "standalone": "npm run build && node tools/standalone.ts"
   },

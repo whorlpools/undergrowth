@@ -1,0 +1,120 @@
+{
+ "patterns": [
+  [
+   "stripes",
+   "Tabby stripes"
+  ],
+  [
+   "swirls",
+   "Swirled tabby"
+  ],
+  [
+   "rings",
+   "Rings"
+  ],
+  [
+   "cape",
+   "Cape"
+  ],
+  [
+   "shaded",
+   "Shaded back"
+  ],
+  [
+   "points",
+   "Points"
+  ],
+  [
+   "dipped",
+   "Dipped"
+  ],
+  [
+   "patches",
+   "Big patches"
+  ],
+  [
+   "patches2",
+   "More patches"
+  ],
+  [
+   "tortie",
+   "Tortoiseshell"
+  ],
+  [
+   "split",
+   "Split"
+  ]
+ ],
+ "unders": [
+  [
+   "locket",
+   "Chest spot"
+  ],
+  [
+   "bib",
+   "Bib"
+  ],
+  [
+   "belly",
+   "Belly"
+  ],
+  [
+   "mittens",
+   "Mittens"
+  ],
+  [
+   "tuxedo",
+   "Tuxedo"
+  ],
+  [
+   "blaze",
+   "Tux and blaze"
+  ],
+  [
+   "half",
+   "Half and half"
+  ],
+  [
+   "van",
+   "Mostly white"
+  ]
+ ],
+ "markings": [
+  [
+   "rosettes",
+   "Rosettes"
+  ],
+  [
+   "spots",
+   "Spots"
+  ],
+  [
+   "speckles",
+   "Speckles"
+  ],
+  [
+   "freckles",
+   "Freckles"
+  ],
+  [
+   "ticking",
+   "Ticking"
+  ],
+  [
+   "dorsal",
+   "Back stripe"
+  ],
+  [
+   "tailtip",
+   "Tail tip"
+  ],
+  [
+   "eartips",
+   "Ear tips"
+  ],
+  [
+   "facelines",
+   "Face stripes"
+  ]
+ ]
+}

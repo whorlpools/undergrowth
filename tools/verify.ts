@@ -1,5 +1,6 @@
 // Proves in a real browser that painted markings persist. Run `npm run build && npx vite preview` first.
 //   node tools/verify.ts [url]     CHROME=/path/to/chrome to choose the browser
+import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 const url = process.argv[2] ?? 'http://localhost:4173/'
 const b = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
@@ -40,7 +41,8 @@ say(r.miss.length === 0 && r.checks > 200, `${r.checks} marking checks across 8 
 say(r.slip < 0.02, `planted paws drift ${(r.slip * 100).toFixed(2)}% of travel speed`); console.log(`     skinning takes ${r.skin.toFixed(2)} ms a frame here, a large mirrored brush step ${r.strokes.toFixed(1)} ms`)
 
 // a real brush stroke, saved, survives a reload byte for byte
-const hash = () => p.evaluate(async () => { const { coat } = (window as any).__lab; return [...new Uint8Array(await crypto.subtle.digest('SHA-256', coat.paint))].join() + coat.base + coat.skin })
+const hash = () => p.evaluate(async () => { const { coat } = (window as any).__lab; return [...new Uint8Array(await crypto.subtle.digest('SHA-256', coat.paint))].join() + JSON.stringify(coat.look) })
+await p.click('[data-mode=paint]')
 const dirty = await hash(); await p.click('#left'); await p.waitForTimeout(400)
 const c = await p.evaluate(() => { const { rig } = (window as any).__lab; return { x: rig.x, y: rig.y - 230 * rig.scale.y } })
 await p.mouse.move(c.x - 40, c.y); await p.mouse.down(); await p.mouse.move(c.x + 40, c.y + 12, { steps: 8 }); await p.mouse.up(); const painted = await hash(); say(painted !== dirty, 'mouse stroke changes the coat')
@@ -48,4 +50,17 @@ await p.keyboard.press('Control+z'); say(await hash() === dirty, 'undo restores 
 await p.waitForFunction(() => document.querySelector('#status')!.textContent === 'Saved on this device', null, { timeout: 20000 }); await p.reload(); await p.waitForFunction('window.__lab'); say(await hash() === painted, 'coat is identical after closing and reopening')
 await p.click('#cats'); const dl = p.waitForEvent('download'); await p.click('#exp'); const f = await (await dl).path(); await p.click('#new'); await p.waitForFunction(() => !(document.querySelector('#box') as HTMLDialogElement).open); say(await hash() !== painted, 'new cat starts clean')
 await p.click('#cats'); await p.setInputFiles('#file', f); await p.waitForFunction(() => !(document.querySelector('#box') as HTMLDialogElement).open, null, { timeout: 20000 }); say(await hash() === painted, 'exported file imports identically')
+// the coat layers: every one shows its own colour, in order, and all of it is saved with the cat
+const tap = async (q: string) => { await p.locator(q).evaluate((b: HTMLElement) => b.click()); await p.waitForTimeout(900) }
+await p.click('[data-mode=coat]'); await p.click('[data-gait=sit]'); await p.click('[data-gait=still]')
+const spot = (u: number, v: number) => p.evaluate(([u, v]) => (window as any).__lab.coat.colourAt(u, v), [u, v]), most = (c: number[], i: number) => c[i] > c[(i + 1) % 3] * 1.5 && c[i] > c[(i + 2) % 3] * 1.5
+const pick = async (slot: string, fur: string | null, colour: string) => { await tap(`[data-slot=${slot}]`); if (fur !== null) await tap(`[data-fur="${fur}"]`); await p.locator('#dye').evaluate((i: HTMLInputElement, c) => { for (const x of ['#808080', c]) { i.value = x; i.dispatchEvent(new Event('input', { bubbles: true })) } i.dispatchEvent(new Event('change', { bubbles: true })) }, colour); await p.waitForTimeout(900) }
+await p.evaluate(() => (window as any).__lab.coat.replace(null, (window as any).__lab.coat.look, false)); const flank: [number, number] = [901, 562], other: [number, number] = [901, 1486], clean = await hash()
+await pick('base', null, '#ff0000'); say(most(await spot(...flank), 0), 'base colour shows'); await p.click('#undo'); await p.waitForTimeout(900); say(await hash() === clean, 'a dragged colour is one step of undo'); await p.click('#redo'); await p.waitForTimeout(900)
+await pick('second', 'split', '#00ff00'); const [a1, a2] = [await spot(...flank), await spot(...other)]; say(most(a1, 1) !== most(a2, 1) && (most(a1, 0) || most(a2, 0)), 'second layer covers one side only, base shows on the other')
+await pick('third', 'cape', '#0000ff'); say(most(await spot(950, 505), 2), 'third layer lies over the second')
+await pick('unders', 'van', '#00ff00'); say(most(await spot(...flank), 1) && most(await spot(...other), 1), 'unders lie over the third layer')
+await pick('markings', 'dorsal', '#0000ff'); say(most(await spot(990, 462), 2) || most(await spot(990, 470), 2), 'markings lie on top')
+const layered = await hash(); await p.waitForFunction(() => document.querySelector('#status')!.textContent === 'Saved on this device', null, { timeout: 20000 }); await p.reload(); await p.waitForFunction('window.__lab'); say(await hash() === layered && most(await spot(...flank), 1), 'every layer survives a reload')
+await p.click('#cats'); await p.setInputFiles('#file', { name: 'old.json', mimeType: 'application/json', buffer: Buffer.from((() => { const o = JSON.parse(readFileSync(f, 'utf8')); delete o.coat.layers; o.coat.skin = 'GingerTabby'; return JSON.stringify(o) })()) }); await p.waitForFunction(() => !(document.querySelector('#box') as HTMLDialogElement).open, null, { timeout: 20000 }); say(await p.evaluate(() => { const k = (window as any).__lab.coat.look; return k.skin === 'GingerTabby' && !k.second.pattern && !k.markings.pattern }), 'a cat saved before layers existed still opens')
 say(!errors.length, 'no page errors ' + errors.join('; ')); await b.close(); process.exit(bad ? 1 : 0)
