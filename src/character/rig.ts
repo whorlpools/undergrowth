@@ -1,7 +1,7 @@
 import { strFromU8, unzlibSync } from 'fflate'
 import { ImageSource, Texture } from 'pixi.js'
 
-export interface PartMesh { name: string; x: number[]; y: number[]; d: number[]; u: number[]; v: number[]; f: number[]; w: number[][]; skirt: number[]; tris: number[] }
+export interface PartMesh { name: string; x: number[]; y: number[]; d: number[]; u: number[]; v: number[]; f: number[]; w: number[][]; skirt: number[]; tris: number[]; /** Eyelids only: where each point sits while the eye is open. */ open?: { x: number[]; y: number[]; d: number[] } }
 export interface RigFile { face: string; pose: string; dir: string; parts: PartMesh[] }
 export interface BoneDef { name: string; parent: string | null; rest: [number, number, number] }
 export interface Skeleton {

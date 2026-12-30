@@ -42,7 +42,7 @@ const SRC = { body: meshOf(/Body/), eyes: meshOf(/Eyes/), whiskers: meshOf(/Whis
 export interface Face { head: number; eye: number; tall: number; apart: number; low: number; tilt: number; gaze: number; muzzle: number; cheek: number; smile: number; ear: number; pupil: [number, number]; shine: number; lash: number }
 export const FACES: Record<string, Face> = {
   original: { head: 1, eye: 1, tall: 1, apart: 0, low: 0, tilt: 0, gaze: 0, muzzle: 0, cheek: 0, smile: 0, ear: 1, pupil: [39, 157], shine: 1, lash: 0 },
-  sweet: { head: 1.07, eye: 1.18, tall: 1.12, apart: -0.1, low: 0.3, tilt: 0.22, gaze: 0.05, muzzle: 0.2, cheek: 0.6, smile: 0.9, ear: 1, pupil: [80, 158], shine: 1.4, lash: 2 },
+  adult: { head: 1.07, eye: 1.18, tall: 1.12, apart: -0.1, low: 0.3, tilt: 0.22, gaze: 0.05, muzzle: 0.2, cheek: 0.6, smile: 0.9, ear: 1, pupil: [80, 158], shine: 1.4, lash: 2 },
   kitten: { head: 1.18, eye: 1.3, tall: 1.18, apart: 0, low: 0.8, tilt: 0.34, gaze: 0.06, muzzle: 0.42, cheek: 1.2, smile: 0.8, ear: 0.96, pupil: [124, 162], shine: 1.7, lash: 2.2 },
 }
 export let FACE = FACES.original
@@ -88,7 +88,24 @@ const JOINT: Record<string, string> = { root: 'spine1', pelvis: 'hips', chest: '
 const inverse = (n: string): M4 => read(SRC.body.skin.inverseBindMatrices)[SRC.body.skin.joints.indexOf(nodeId.get(n)!)]
 export interface Bone { name: string; parent: string | null; rest: V3 }
 export interface Mesh { pos: V3[]; nrm: V3[]; uv: [number, number][]; w: Record<string, number>[]; tris: number[]; raw: Record<string, number>[] }
-export interface Posed { body: Mesh; eyes: Mesh; whiskers: Mesh; lids: Mesh; bones: Bone[] }
+export interface Posed { body: Mesh; eyes: Mesh; whiskers: Mesh; toes: { leg: string; line: V3[] }[]; bones: Bone[] }
+
+// ---- the tail
+// Bent joint by joint, the model's tail creases at every joint. Here the straight tail is swept along a smooth curve instead, with its small bulges evened out.
+const TAIL = Array.from({ length: 8 }, (_, i) => at(resting[nodeId.get('tail' + (i + 1))!], [0, 0, 0])), TS = TAIL.map(p => TAIL[0][2] - p[2])
+const TB = SRC.body.skin.joints.map((n: number, i: number) => mul(resting[n], read(SRC.body.skin.inverseBindMatrices)[i]))
+const LEVEL = SRC.body.pos.map((p, i) => { let a: V3 = [0, 0, 0], t = 0; for (let k = 0; k < 4; k++) { const f = SRC.body.w[i][k], n: string = G.nodes[SRC.body.skin.joints[SRC.body.j[i][k]]].name; if (!f || !/^tail/.test(n)) continue; const x = at(TB[SRC.body.j[i][k]], p); t += f; a = a.map((v, c) => v + f * x[c]) as V3 } return t ? { t, s: TAIL[0][2] - a[2] / t, x: a[0] / t, y: a[1] / t - TAIL[0][1] } : null })
+const TL = Math.max(...LEVEL.map(v => v?.s ?? 0)), TN = 40
+const bell = (at: number, xs: number[], vs: number[], r: number) => { let a = 0, b = 0; xs.forEach((x, i) => { if (Number.isNaN(vs[i])) return; const g = Math.exp(-(((x - at) / r) ** 2)); a += g * vs[i]; b += g }); return a / b }
+const RING = Array.from({ length: TN }, (_, i) => { const c = ((i + 0.5) / TN) * TL, near = LEVEL.filter(v => v && v.t > 0.95 && Math.abs(v.s - c) < TL * 0.03).map(v => v!.y); return near.length > 3 ? [c, (Math.max(...near) + Math.min(...near)) / 2, (Math.max(...near) - Math.min(...near)) / 2] : [c, NaN, NaN] })
+const ringAt = (s: number, k: number, r: number) => bell(s, RING.map(q => q[0]), RING.map(q => q[k]), TL * r)
+const EVEN = LEVEL.map(v => { if (!v) return null; const b = sstep(0.04 * TL, 0.18 * TL, v.s) * (1 - sstep(0.86 * TL, 0.95 * TL, v.s)), r0 = ringAt(v.s, 2, 0.025), r1 = ringAt(v.s, 2, 0.14), c0 = ringAt(v.s, 1, 0.025), c1 = ringAt(v.s, 1, 0.2), k = 1 + (r1 / r0 - 1) * b; return { x: v.x * k, y: c0 + (c1 - c0) * b + (v.y - c0) * k } })
+/** The tail's curve for a pose: [height, back] in metres at a distance along it, and the way it points there. */
+function curve(from: V3, tail: number[]) {
+  const mids = TS.map((s, i) => (i < 7 ? (s + TS[i + 1]) / 2 : (s + TL) / 2)), turn = (s: number) => bell(s, mids, tail, TL * 0.13), N = 400, P = [[from[1], from[2]]]
+  for (let i = 0; i < N; i++) { const a = turn(((i + 0.5) / N) * TL); P.push([P[i][0] + (Math.sin(a) * TL) / N, P[i][1] - (Math.cos(a) * TL) / N]) }
+  return (s: number, x: number, y: number): V3 => { const q = clamp(s / TL) * N, i = Math.min(N - 1, Math.floor(q)), f = q - i, a = turn(clamp(s, 0, TL)), over = s - clamp(s, 0, TL); return [from[0] + x, P[i][0] + (P[i + 1][0] - P[i][0]) * f + Math.sin(a) * over + Math.cos(a) * y, P[i][1] + (P[i + 1][1] - P[i][1]) * f - Math.cos(a) * over + Math.sin(a) * y] }
+}
 
 const POSES: Record<string, { clip: string | null; tail: number[]; shift: number }> = {
   stand: { clip: null, tail: [0.12, 0.3, 0.6, 0.95, 1.25, 1.4, 1.25, 1.0], shift: 5 },
@@ -98,26 +115,50 @@ export function build(pose: string, face = 'original'): Posed {
   FACE = FACES[face]
   const P = POSES[pose], W = worlds(P.clip, P.tail), name = (s: any, j: number): string => G.nodes[s.joints[j]].name
   shift = P.shift
-  const skin = (m: typeof SRC.body, morph = false): Mesh => {
+  const sweep = curve(at(W[nodeId.get('tail1')!], [0, 0, 0]), P.tail), JS = [1, 2, 3, 4, 5].map(i => TS[+JOINT['tail' + i].slice(4) - 1]), JM = JS.map((s, i) => (s + (JS[i + 1] ?? TL)) / 2)
+  const skin = (m: typeof SRC.body): Mesh => {
     const inv = read(m.skin.inverseBindMatrices), B = m.skin.joints.map((n: number, i: number) => mul(W[n], inv[i]))
     const pos: V3[] = [], nrm: V3[] = [], w: Record<string, number>[] = [], raw: Record<string, number>[] = []
     m.pos.forEach((p, i) => { const own: Record<string, number> = {}; m.w[i].forEach((f, k) => { if (f) own[name(m.skin, m.j[i][k])] = f })
-      const q = reshape(morph ? p.map((x, c) => x + m.blink[i][c]) : p, own, m === SRC.eyes ? +(i >= HALF) : -1), a: V3 = [0, 0, 0], b: V3 = [0, 0, 0], o: Record<string, number> = {}, r: Record<string, number> = {}
+      const q = reshape(p, own, m === SRC.eyes ? +(i >= HALF) : -1), a: V3 = [0, 0, 0], b: V3 = [0, 0, 0], o: Record<string, number> = {}, r: Record<string, number> = {}
       for (let k = 0; k < 4; k++) { const f = m.w[i][k]; if (!f) continue; const M = B[m.j[i][k]], x = at(M, q), y = at(M, m.nrm[i], 0), n = name(m.skin, m.j[i][k]); for (let c = 0; c < 3; c++) { a[c] += f * x[c]; b[c] += f * y[c] } r[n] = (r[n] ?? 0) + f; for (const [g, v] of Object.entries(FOLLOW[n])) o[g] = (o[g] ?? 0) + f * v }
+      const T = m === SRC.body ? LEVEL[i] : null
+      if (T) { // the part of this vertex that follows the tail rides the smooth curve, and passes gently from one game bone to the next
+        for (let k = 0; k < 4; k++) { const f = m.w[i][k], n = name(m.skin, m.j[i][k]); if (!f || !/^tail/.test(n)) continue; const x = at(B[m.j[i][k]], q); for (let c = 0; c < 3; c++) a[c] -= f * x[c]; for (const [g, v] of Object.entries(FOLLOW[n])) o[g] -= f * v }
+        const x = sweep(T.s, EVEN[i]!.x, EVEN[i]!.y); for (let c = 0; c < 3; c++) a[c] += T.t * x[c]
+        let j = 0; while (j < 4 && T.s > JM[j + 1]) j++; const f = j > 3 ? 0 : sstep(JM[j], JM[j + 1], T.s); for (const [g, v] of [['tail' + (j + 1), 1 - f], ['tail' + (j + 2), f]] as [string, number][]) if (v) o[g] = (o[g] ?? 0) + T.t * v
+        for (const g in o) if (o[g] < 1e-6) delete o[g] }
       pos.push(cat(a)); nrm.push(norm([b[2], b[0], b[1]])); w.push(o); raw.push(r) })
     // The model keeps its two sides as separate islands. Turning the right one over makes the whole map symmetric about y=1024.
     const uv = m.uv.map(([u, v]) => (v < 0.5 ? [u * COAT, v * COAT] : [(1 - u) * COAT, (1.5 - v) * COAT]) as [number, number])
     return { pos, nrm, uv, w, raw, tris: m.tris }
   }
-  const body = skin(SRC.body), eyes = skin(SRC.eyes), whiskers = skin(SRC.whiskers), shut = skin(SRC.body, true)
+  const body = skin(SRC.body), eyes = skin(SRC.eyes), whiskers = skin(SRC.whiskers)
   const P0 = SRC.eyes.pos, inward = [0, 1].map(e => { const c = EYES[e][0]; let t = 0; for (let i = e * HALF; i < (e + 1) * HALF; i++) t += (SRC.eyes.uv[i][0] - 0.5) * (P0[i][0] - c) * Math.sign(c); return Math.sign(t) }) // which way along the eye picture leads away from the nose
   eyes.uv = SRC.eyes.uv.map((q, i) => [q[0] + inward[+(i >= HALF)] * FACE.gaze, q[1]])
-  const moved = SRC.body.blink.map(d => Math.hypot(...d) > 2e-4), lids: Mesh = { ...shut, tris: [] }; for (let t = 0; t < body.tris.length; t += 3) if ([0, 1, 2].some(k => moved[body.tris[t + k]])) lids.tris.push(body.tris[t], body.tris[t + 1], body.tris[t + 2])
   const J = (n: string) => { const o = REST(n), k = /^ear/.test(n) ? FACE.head : 1, hd = REST('head'); return k === 1 ? cat(at(W[nodeId.get(n)!], [0, 0, 0])) : cat(at(mul(W[nodeId.get('head')!], inverse('head')), o.map((x, c) => (hd[c] + (x - hd[c]) * k) / UNIT))) }, bones: Bone[] = [], add = (n: string, parent: string | null, from: string) => bones.push({ name: n, parent, rest: J(from) })
   add('root', null, JOINT.root); add('pelvis', 'root', JOINT.pelvis); add('chest', 'root', JOINT.chest); add('neck', 'chest', JOINT.neck); add('head', 'neck', JOINT.head)
   for (const s of ['L', 'R']) { add('ear' + s, 'head', 'ear' + s)
     ;['upperarm', 'forearm', 'hand', 'ftoe'].forEach((n, i) => add('F' + s + i, i ? 'F' + s + (i - 1) : 'chest', n + s)); ['thigh', 'shin', 'foot', 'htoe'].forEach((n, i) => add('H' + s + i, i ? 'H' + s + (i - 1) : 'pelvis', n + s)) }
   for (let i = 1; i <= 5; i++) add('tail' + i, i > 1 ? 'tail' + (i - 1) : 'pelvis', JOINT['tail' + i])
-  const low = Math.min(...body.pos.map(p => p[2])); for (const m of [body, eyes, whiskers, shut]) for (const p of m.pos) p[2] -= low; for (const b of bones) b.rest[2] -= low
-  return { body, eyes, whiskers, lids, bones }
+  for (let i = 1; i <= 5; i++) bones.find(b => b.name === 'tail' + i)!.rest = cat(sweep(JS[i - 1], 0, 0))
+  const low = Math.min(...body.pos.map(p => p[2])); for (const m of [body, eyes, whiskers]) for (const p of m.pos) p[2] -= low; for (const b of bones) b.rest[2] -= low
+  // The model's paws end in a round knob. Draw them out a little and slope them down to the toes.
+  const LEGS = ['FL', 'FR', 'HL', 'HR'], joint = (n: string) => bones.find(b => b.name === n)!.rest, holds = (w: Record<string, number>, l: string) => clamp(((w[l + 2] ?? 0) + (w[l + 3] ?? 0)) * 1.5)
+  for (const l of LEGS) { const T = [...joint(l + 3)]; body.pos.forEach((p, i) => { const a = p[0] - T[0], k = holds(body.w[i], l) * (1 - sstep(6, 11, p[2])) * sstep(-6, -1, a); if (!k) return; const toe = sstep(-1, 5, a); p[0] += 2.4 * toe * k; p[1] += (p[1] - T[1]) * 0.16 * sstep(-3, 4, a) * k; p[2] *= 1 - 0.3 * toe * k }) }
+  if (face === 'kitten') { // a kitten is not a small cat: shorter legs and back, and a big head
+    const knee = bones.find(b => b.name === 'FL1')!.rest[2], small = (p: V3): V3 => [p[0] * 0.84, p[1] * 0.94, p[2] < knee ? p[2] * 0.76 : knee * 0.76 + (p[2] - knee) * 0.92], from = [...bones.find(b => b.name === 'head')!.rest] as V3, to = small(from)
+    const grow = (p: V3, h: number) => { const q = small(p); for (let c = 0; c < 3; c++) p[c] = q[c] + (to[c] + (p[c] - from[c]) * 1.1 - q[c]) * h }, share = (w: Record<string, number>) => clamp((w.head ?? 0) + (w.earL ?? 0) + (w.earR ?? 0) + (w.neck ?? 0) * 0.3)
+    for (const m of [body, eyes, whiskers]) m.pos.forEach((p, i) => grow(p, share(m.w[i]))); for (const b of bones) grow(b.rest, share({ [b.name]: 1 })) }
+  // Three lines on each paw part its four toes, running over the front of the paw to the ground.
+  const toes: Posed['toes'] = []
+  for (const l of LEGS) { const T = joint(l + 3), own: number[] = [], low = T[2] * 2.6; for (let t = 0; t < body.tris.length; t += 3) if ([0, 1, 2].every(k => { const i = body.tris[t + k]; return holds(body.w[i], l) > 0.5 && body.pos[i][2] < low && body.pos[i][0] > T[0] - 4 })) own.push(t)
+    const half = Math.max(...own.map(t => Math.abs(body.pos[body.tris[t]][1] - T[1])))
+    for (const s of [-0.52, 0, 0.52]) { const line: V3[] = [], O: V3 = [T[0] + 2, T[1] + s * half, T[2] * 0.3]
+      for (let n = 0; n <= 14; n++) { const th = ((s ? 60 : 66) - (n / 14) * 58) * (Math.PI / 180), D: V3 = [Math.cos(th), s * 0.25, Math.sin(th)]; let far = 0
+        for (const t of own) { const [A, B, C] = [0, 1, 2].map(k => body.pos[body.tris[t + k]]), e = B.map((x, c) => x - A[c]), f = C.map((x, c) => x - A[c]), h = [D[1] * f[2] - D[2] * f[1], D[2] * f[0] - D[0] * f[2], D[0] * f[1] - D[1] * f[0]], det = e[0] * h[0] + e[1] * h[1] + e[2] * h[2]; if (Math.abs(det) < 1e-9) continue
+          const q = O.map((x, c) => x - A[c]), u = (q[0] * h[0] + q[1] * h[1] + q[2] * h[2]) / det, r = [q[1] * e[2] - q[2] * e[1], q[2] * e[0] - q[0] * e[2], q[0] * e[1] - q[1] * e[0]], v = (D[0] * r[0] + D[1] * r[1] + D[2] * r[2]) / det; if (u < 0 || v < 0 || u + v > 1) continue; far = Math.max(far, (f[0] * r[0] + f[1] * r[1] + f[2] * r[2]) / det) }
+        if (far) line.push(O.map((x, c) => x + D[c] * far) as V3) }
+      toes.push({ leg: 'leg' + l, line }) } }
+  return { body, eyes, whiskers, toes, bones }
 }

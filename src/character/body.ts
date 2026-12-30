@@ -3,19 +3,19 @@ import { hex, toHex, type RGB } from '../coat/Coat'
 /** Tail lengths, as a share of the drawn tail. */
 export const TAILS = { short: 0.36, normal: 0.68, long: 1 } as const
 export type Tail = keyof typeof TAILS
-export type Face = 'kitten' | 'sweet'
-/** How wide the pupils are for each face until the player changes them, from 0 (a slit) to 1. */
-export const FACES: Record<Face, { name: string; pupil: number }> = { kitten: { name: 'Kitten', pupil: 0.65 }, sweet: { name: 'Sweet', pupil: 0.4 } }
+export type Age = 'kitten' | 'adult'
+/** Each age has its own body and head. `size` is how big it is beside an adult. `pupil` is how wide the pupils are until the player changes them, from 0 (a slit) to 1. */
+export const AGES: Record<Age, { name: string; pupil: number; size: number }> = { kitten: { name: 'Kitten', pupil: 0.65, size: 0.62 }, adult: { name: 'Adult', pupil: 0.4, size: 1 } }
 /** Everything about a cat that is not its coat. Treat as immutable, like Look. */
-export interface Body { face: Face; tail: Tail; eyes: RGB; pupil: number }
-export const newBody = (): Body => ({ face: 'kitten', tail: 'normal', eyes: hex('#9dbf3f'), pupil: FACES.kitten.pupil })
+export interface Body { age: Age; tail: Tail; eyes: RGB; pupil: number }
+export const newBody = (): Body => ({ age: 'adult', tail: 'normal', eyes: hex('#9dbf3f'), pupil: AGES.adult.pupil })
 
-export interface SavedBody { face: string; tail: string; eyes: string; pupil: number }
-export const packBody = (b: Body): SavedBody => ({ face: b.face, tail: b.tail, eyes: toHex(b.eyes), pupil: Math.round(b.pupil * 100) / 100 })
-/** Cats saved before bodies could be changed get the usual one. */
+export interface SavedBody { age: string; tail: string; eyes: string; pupil: number }
+export const packBody = (b: Body): SavedBody => ({ age: b.age, tail: b.tail, eyes: toHex(b.eyes), pupil: Math.round(b.pupil * 100) / 100 })
+/** Cats saved before there were kittens are adults, whichever face they had. */
 export function unpackBody(s?: Partial<SavedBody>): Body {
   const b = newBody(); if (!s) return b
-  if (s.face && Object.hasOwn(FACES, s.face)) { b.face = s.face as Face; b.pupil = FACES[b.face].pupil }
+  if (s.age && Object.hasOwn(AGES, s.age)) { b.age = s.age as Age; b.pupil = AGES[b.age].pupil }
   if (s.tail && Object.hasOwn(TAILS, s.tail)) b.tail = s.tail as Tail
   if (/^#[0-9a-f]{6}$/i.test(s.eyes ?? '')) b.eyes = hex(s.eyes!)
   if (typeof s.pupil === 'number' && s.pupil >= 0 && s.pupil <= 1) b.pupil = s.pupil

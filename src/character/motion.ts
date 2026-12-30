@@ -55,7 +55,8 @@ const along = (d: V3, k: number) => { const l = Math.hypot(...d) || 1, [x, y, z]
 const mat = (r: number[], pos: V3, rest: V3): M34 => { const q = app(r, rest); return Float64Array.of(r[0], r[1], r[2], pos[0] - q[0], r[3], r[4], r[5], pos[1] - q[1], r[6], r[7], r[8], pos[2] - q[2]) }
 
 const pulse = (t: number, every: number, len: number, seed: number) => { const k = Math.floor(t / every), h = Math.abs(Math.sin(k * 78.233 + seed) * 43758.5) % 1, u = t - (k + h * 0.7) * every; return u > 0 && u < len ? Math.sin((u / len) * Math.PI) : 0 }
-export const blinking = (t: number) => pulse(t, 3.7, 0.16, 3) > 0.1
+/** How far the eyes are shut, 0 to 1: down, held a moment, then up. */
+export const blinking = (t: number) => ss(0.1, 0.75, pulse(t, 3.7, 0.34, 3))
 
 export interface Tweak { [bone: string]: number } // extra pitch per bone, radians
 
