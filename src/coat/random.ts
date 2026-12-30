@@ -1,4 +1,4 @@
-import { type Body, type Face, type Tail, FACES } from '../character/body'
+import { type Body, type Age, type Tail } from '../character/body'
 import { hex, type RGB } from './Coat'
 import { LAYERS, plain, type LayerName, type Look } from './look'
 
@@ -7,8 +7,8 @@ const WHITE = '#fdfaf3', CREAM = '#f0d9b5', GOLD = '#e0a765', GINGER = '#c9713a'
 export const FURS = [WHITE, CREAM, GOLD, GINGER, CINNAMON, CHOCOLATE, BLACK, CHARCOAL, BLUE, SILVER, PALE, FAWN, SAND, BROWN]
 const GREEN = '#9dbf3f', MOSS = '#7f9a4e', YELLOW = '#d9b43a', AMBER = '#d98a2b', COPPER = '#a8602c', HAZEL = '#8a7a3c', SKY = '#8fb8d4', SAPPHIRE = '#5b86bd', SEA = '#8db5a4'
 export const EYES = [GREEN, MOSS, SEA, YELLOW, AMBER, COPPER, HAZEL, SKY, SAPPHIRE]
-const SHELL = '#f0c9b8', PINK = '#e2a8a0', ROSE = '#d98f99', BRICK = '#c87870', TAN = '#b0705c', LIVER = '#7a4a3e', DARK = '#4a3634', COAL = '#2b2529', SLATE = '#8d8c93'
-export const SKINS = [SHELL, PINK, ROSE, BRICK, TAN, LIVER, DARK, COAL, SLATE]
+const SHELL = '#f0c9b8', PINK = '#e2a8a0', ROSE = '#d98f99', BRICK = '#c87870', TAN = '#b0705c', LIVER = '#7a4a3e', DARK = '#4a3634', COAL = '#2b2529', SLATE = '#8d8c93', MAUVE = '#b08f92'
+export const SKINS = [SHELL, PINK, ROSE, BRICK, TAN, LIVER, DARK, COAL, SLATE, MAUVE]
 
 const chance = (p: number) => Math.random() < p
 const any = <T>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)]
@@ -52,9 +52,9 @@ export function randomLook(): Look {
   const look = plain(hex(base), skin), spare: Record<LayerName, string> = { second: GINGER, third: BLACK, unders: WHITE, markings: CHOCOLATE }
   for (const l of LAYERS) { const [pattern, colour] = on[l] ?? ['', spare[l]]; look[l] = { pattern, colour: hex(colour) } }
   const [skins, eyes] = SUITS[main || base], bare = any(skins), whiteFace = !!on.unders && /^(blaze|half|van)$/.test(on.unders[0]), pink = hex(any([SHELL, PINK, ROSE]))
-  const body: Body = { face: any(Object.keys(FACES) as Face[]), tail: odds<Tail>({ normal: 6, long: 3, short: 1 }), eyes: hex(blue ? any([SKY, SAPPHIRE]) : any(eyes)), pupil: 0.2 + Math.random() * 0.6 }
-  const ears: RGB = hex(main || base === BLACK || base === CHARCOAL || base === BLUE || base === CHOCOLATE ? bare : any(skins))
-  return { ...look, ears, nose: whiteFace ? pink : hex(bare), body }
+  const body: Body = { age: odds<Age>({ adult: 6, kitten: 4 }), tail: odds<Tail>({ normal: 6, long: 3, short: 1 }), eyes: hex(blue ? any([SKY, SAPPHIRE]) : any(eyes)), pupil: 0.2 + Math.random() * 0.6 }
+  const ears: RGB = hex(main || base === BLACK || base === CHARCOAL || base === BLUE || base === CHOCOLATE ? bare : any(skins)), soft: RGB = bare === SLATE && ears.join() === hex(SLATE).join() ? hex(MAUVE) : ears
+  return { ...look, ears: soft, nose: whiteFace ? pink : hex(bare), body }
 }
 /** The ready-made coats, and the fur colour each is nearest to. */
 const READY: Record<string, string> = { GingerTabby: GINGER, BrownTabby: BROWN, SilverTabby: SILVER, TabbyWhite: BROWN, Bengal: GOLD, SnowBengal: CREAM, Tortoiseshell: CHOCOLATE, BlackWhite: BLACK, Black: BLACK, Grey: BLUE, White: WHITE }

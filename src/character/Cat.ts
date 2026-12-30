@@ -29,7 +29,7 @@ const wireFragment = `
 precision highp float; in vec2 vArt; in vec2 vCoat; out vec4 finalColor;
 void main() { finalColor = vec4(0.05, 0.14, 0.2, 1.0) * 0.6; }`
 
-interface Built { view: View; wire?: Mesh<Geometry, Shader>; mesh: Mesh<Geometry, Shader>; pos: Float32Array; buffer: Buffer; rest: Float32Array; bi: Uint8Array; bw: Float32Array; coat: Float32Array; fade: Float32Array; paintTris: Uint32Array; allTris: Uint32Array; ranges: { name: string; a: number; b: number }[]; uniforms: UniformGroup }
+interface Built { lid?: { at: number; open: Float32Array; shut: Float32Array }; view: View; wire?: Mesh<Geometry, Shader>; mesh: Mesh<Geometry, Shader>; pos: Float32Array; buffer: Buffer; rest: Float32Array; bi: Uint8Array; bw: Float32Array; coat: Float32Array; fade: Float32Array; paintTris: Uint32Array; allTris: Uint32Array; ranges: { name: string; a: number; b: number }[]; uniforms: UniformGroup }
 
 /** The current pose as flat triangles, in the cat's own drawing coordinates. This is all the painter needs. */
 export interface Posed { pos: Float32Array; coat: Float32Array; fade: Float32Array; tris: Uint32Array; mirror: boolean }
@@ -51,6 +51,8 @@ export class Cat {
   joints: { x: number; y: number; parent: number; name: string }[] = []
   grounded: Record<string, boolean> = {}
   uvView = false
+  /** Holds the eyes this far shut, 0 to 1, instead of blinking. */
+  shut: number | null = null
   wireView = false
 
   constructor(readonly lib: RigLibrary, private coat: TextureSource) { this.eyeSource = new CanvasSource({ resource: this.eyes, autoGenerateMipmaps: true, scaleMode: 'linear', mipmapFilter: 'linear' }); void this.drawEyes() }
@@ -59,20 +61,20 @@ export class Cat {
   set body(b: Body) { const was = this.looks; if (b === was) return; this.looks = b; if (b.pupil !== was.pupil || b.eyes.join() !== was.eyes.join()) void this.drawEyes() }
   private async drawEyes() { const px = await this.lib.eye(); drawEye(this.eyes.getContext('2d')!, px, this.looks.eyes, this.looks.pupil); this.eyeSource.update() }
   /** The skeleton in use, for the current face and pose. */
-  get bones() { return this.lib.skeleton.poses[`${this.looks.face}-${this.motion.pose}`].bones }
+  get bones() { return this.lib.skeleton.poses[`${this.looks.age}-${this.motion.pose}`].bones }
 
   face(d: Compass, instant = false) { this.want = d; if (instant) this.dir = d }
   get facing() { return this.want }
   get mirrored() { return !!MIRROR[this.dir] }
 
-  preload(pose = 'stand') { return Promise.all(Object.keys(this.lib.skeleton.dirs).map(d => this.build(this.looks.face, pose, d))) }
+  preload(pose = 'stand') { return Promise.all(Object.keys(this.lib.skeleton.dirs).map(d => this.build(this.looks.age, pose, d))) }
 
   private async build(face: string, pose: string, dir: string) {
     const id = `${face}-${pose}-${dir}`, had = this.built.get(id); if (had) return had
     const view = await this.lib.view(face, pose, dir), again = this.built.get(id); if (again) return again
     const parts = view.rig.parts, n = parts.reduce((a, p) => a + p.x.length, 0), C = this.lib.skeleton.coat, A = this.lib.skeleton
     const pos = new Float32Array(n * 2), rest = new Float32Array(n * 3), art = new Float32Array(n * 2), coat = new Float32Array(n * 2), uv = new Float32Array(n * 2), fade = new Float32Array(n), bi = new Uint8Array(n * 4), bw = new Float32Array(n * 4)
-    const paint: number[] = [], all: number[] = [], ranges: Built['ranges'] = []; let o = 0
+    let lid: Built['lid']; const paint: number[] = [], all: number[] = [], ranges: Built['ranges'] = []; let o = 0
     for (const p of parts) {
       const [rx, ry, sx, sy] = view.sheet.parts[p.name]
       for (let i = 0; i < p.x.length; i++) { const k = o + i
@@ -82,6 +84,7 @@ export class Cat {
         for (let q = 0; q < p.w[i].length / 2; q++) { bi[k * 4 + q] = p.w[i][q * 2]; bw[k * 4 + q] = p.w[i][q * 2 + 1] } }
       for (const t of p.skirt) all.push(t + o); for (const t of p.tris) all.push(t + o)
       if (p.u[0] >= 0 && p.name !== 'eyes') for (const t of p.tris) paint.push(t + o)
+      if (p.open) { const q = p.open; lid = { at: o * 3, open: Float32Array.from({ length: q.x.length * 3 }, (_, k) => { const i = Math.floor(k / 3); return (k % 3 === 0 ? q.x[i] - A.origin[0] : k % 3 === 1 ? q.y[i] - A.origin[1] : q.d[i]) / A.scale }), shut: rest.slice(o * 3, (o + p.x.length) * 3) } }
       ranges.push({ name: p.name, a: o, b: o + p.x.length }); o += p.x.length
     }
     const buffer = new Buffer({ data: pos, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, shrinkToFit: false })
@@ -90,7 +93,7 @@ export class Cat {
     const shader = new Shader({ glProgram: GlProgram.from({ vertex, fragment, name: 'cat' }), resources: { uShape: view.shape.source, uInk: view.ink.source, uCoat: this.coat, uEye: this.eyeSource, own: uniforms } })
     const mesh = new Mesh({ geometry, shader }); mesh.visible = false; mesh.cullable = false
     this.container.addChild(mesh)
-    const b: Built = { view, mesh, pos, buffer, rest, bi, bw, coat, fade, paintTris: new Uint32Array(paint), allTris: new Uint32Array(all), ranges, uniforms }
+    const b: Built = { lid, view, mesh, pos, buffer, rest, bi, bw, coat, fade, paintTris: new Uint32Array(paint), allTris: new Uint32Array(all), ranges, uniforms }
     this.built.set(id, b); return b
   }
 
@@ -102,7 +105,7 @@ export class Cat {
   }
 
   refresh() {
-    const dir = MIRROR[this.dir] ?? this.dir, face = this.looks.face, id = `${face}-${this.motion.pose}-${dir}`
+    const dir = MIRROR[this.dir] ?? this.dir, face = this.looks.age, id = `${face}-${this.motion.pose}-${dir}`
     this.wanted = id
     const b = this.built.get(id)
     if (b) this.show(b); else void this.build(face, this.motion.pose, dir).then(x => { if (this.wanted === id) { this.show(x); this.skin(x) } })
@@ -118,12 +121,12 @@ export class Cat {
       const ry = [0, 1, 2, 3].map(i => gy[i] * sp - q[8 + i] * cp)
       const back = (r: number[]) => [r[0] * ca + r[1] * sa, (r[0] * sa - r[1] * ca) * sp - r[2] * cp, (r[0] * sa - r[1] * ca) * cp + r[2] * sp, r[3]]
       return [...back(rx), ...back(ry)] })
-    const { pos, rest, bi, bw } = b
+    const { pos, rest, bi, bw } = b, lid = b.lid, shut = this.shut ?? blinking(this.motion.time)
+    if (lid && shut) for (let i = 0; i < lid.open.length; i++) rest[lid.at + i] = lid.open[i] + (lid.shut[i] - lid.open[i]) * shut // the lids slide down over the eye
     for (let i = 0, n = pos.length / 2; i < n; i++) { const x = rest[i * 3], y = rest[i * 3 + 1], d = rest[i * 3 + 2]; let X = 0, Y = 0
       for (let k = 0; k < 4; k++) { const w = bw[i * 4 + k]; if (!w) break; const M = A[bi[i * 4 + k]]; X += w * (M[0] * x + M[1] * y + M[2] * d + M[3]); Y += w * (M[4] * x + M[5] * y + M[6] * d + M[7]) }
       pos[i * 2] = X * K; pos[i * 2 + 1] = Y * K }
-    const shut = blinking(this.motion.time)
-    for (const r of b.ranges) if (shut ? r.name === 'eyes' || r.name === 'lash' : r.name === 'blink') pos.fill(0, r.a * 2, r.b * 2)
+    for (const r of b.ranges) if (r.name === 'lash' ? shut > 0.35 : r.name === 'blink' && !shut) pos.fill(0, r.a * 2, r.b * 2)
     b.buffer.update()
     b.mesh.scale.x = mirror ? -1 : 1
     b.uniforms.uniforms.uMirror = mirror ? 1 : 0; b.uniforms.uniforms.uMode = this.uvView ? 1 : 0
