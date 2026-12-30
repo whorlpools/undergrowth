@@ -7,14 +7,14 @@ import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js'
 import { Cat, type Posed } from './character/Cat'
 import { COMPASS, RigLibrary, type Compass } from './character/rig'
 import { AGES, TAILS, type Body, type Age, type Tail } from './character/body'
-import { RUN, WALK } from './character/motion'
+import { RUN, TROT, WALK } from './character/motion'
 import { deleteCat, listCats, newId, pack, saveCat, unpack, usable, type CharacterFile } from './character/store'
 import { Coat, SIZE, hex, toHex } from './coat/Coat'
 import { EYES, FURS, SKINS, randomLook } from './coat/random'
 import { Painter, type Brush } from './coat/Painter'
 import { PINK, choices, pictures, plain, type LayerName, type Look } from './coat/look'
 import { loadLook, picture } from './coat/skins'
-import { Input } from './input'
+import { Input, type Pace } from './input'
 import { drawOverlay } from './lab/overlay'
 import { World } from './world/World'
 import { shadow } from './world/scenery'
@@ -34,7 +34,7 @@ $('#stage').append(app.canvas)
 const FILES = import.meta.env.BASE_URL + 'cat/', lib = await RigLibrary.load(FILES), SK = lib.skeleton
 const coat = new Coat(); coat.dress = look => loadLook(FILES, look)
 const painter = new Painter(coat), input = new Input()
-let mode: Mode = 'coat', slot: Slot = 'base', part: 'eyes' | 'ears' | 'nose' = 'eyes', tool: Tool = 'brush', gait: 'still' | 'walk' | 'run' | 'sit' = 'still', flat = false
+let mode: Mode = 'coat', slot: Slot = 'base', part: 'eyes' | 'ears' | 'nose' = 'eyes', tool: Tool = 'brush', gait: 'still' | 'walk' | 'trot' | 'run' | 'sit' = 'still', flat = false
 let id: string = newId(), catName = 'Unnamed cat', playing = true, tempo = 1, bone = ''
 const brush: Brush = { size: 34, hardness: 0.75, opacity: 1, colour: hex('#5b3426'), erase: false, mirror: true }
 let block = 8
@@ -149,7 +149,7 @@ const icon = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d
 const I = { cat: 'M5 4l4 4h6l4-4v9a7 6.5 0 0 1-14 0zM9.5 12.5h.01M14.5 12.5h.01M11 16h2', brush: 'M4 20c4 0 5-2 5-4l-2-2c-2 0-3 2-3 6zM9 14 19 4l1 1-10 10', pixel: 'M4 14h6v6H4zM10 8h6v6h-6zM16 4h4v4h-4z', erase: 'M9 20h11M5 14 14 5l6 6-9 9H8l-3-3z', pick: 'M4 20l1-4 8-8 3 3-8 8zM12 7l2-3 6 6-3 2', move: 'M12 3v18M3 12h18M12 3 9 6M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3', mirror: 'M12 3v18M8 7 3 17h5zM16 7l5 10h-5z', undo: 'M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3', redo: 'M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h3', dice: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01' }
 const tl = (k: Tool, t: string) => `<button class="tool" data-tool="${k}" aria-pressed="${tool === k}">${icon(I[k])}${t}</button>`
 const slider = (sid: string, label: string, min: number, max: number, val: number, step = 1) => `<label class="sl" for="${sid}">${label}<input type="range" id="${sid}" min="${min}" max="${max}" step="${step}" value="${val}"></label>`
-const gaits = () => `<div class="row fill" role="group" aria-label="Movement">${(['still', 'walk', 'run', 'sit'] as const).map(g => `<button data-gait="${g}" aria-pressed="${gait === g}">${{ still: 'Stand', walk: 'Walk', run: 'Run', sit: 'Sit' }[g]}</button>`).join('')}</div>`
+const gaits = () => `<div class="row fill" role="group" aria-label="Movement">${(['still', 'walk', 'trot', 'run', 'sit'] as const).map(g => `<button data-gait="${g}" aria-pressed="${gait === g}">${{ still: 'Stand', walk: 'Walk', trot: 'Trot', run: 'Run', sit: 'Sit' }[g]}</button>`).join('')}</div>`
 
 // The coat, layer by layer. The cat shows every change at once, and Undo steps back through them.
 const TABS: [Slot, string][] = [['body', 'Body'], ['base', 'Base'], ['second', 'Second'], ['third', 'Third'], ['unders', 'Unders'], ['markings', 'Markings']]
@@ -225,7 +225,7 @@ function setMode(m: Mode) {
   if (m !== 'paint') { flat = false; map.visible = false; rig.visible = true }
   if (m !== 'inspect') { playing = true; tempo = 1; cat.tweak = {}; for (const k in show) show[k as keyof typeof show] = false }
   if (m === 'roam') { void hero.preload('stand'); hero.face(cat.facing, true); if (!camZoom) camZoom = Math.min(1.25, Math.max(0.75, Math.min(innerWidth, innerHeight) / 560)) }
-  panel(); hint({ coat: 'Choose below. Drag the cat to turn it.', paint: 'Paint on the cat. Drag beside it to turn it.', roam: matchMedia('(pointer:coarse)').matches ? 'Put a finger on the grass and slide it to walk.' : 'Arrow keys or WASD to walk, Shift to run, Space to sit.', inspect: '' }[m])
+  panel(); hint({ coat: 'Choose below. Drag the cat to turn it.', paint: 'Paint on the cat. Drag beside it to turn it.', roam: matchMedia('(pointer:coarse)').matches ? 'Put a finger on the grass and slide it to walk.' : 'Arrow keys or WASD to walk, T to trot, Shift to run, Space to sit.', inspect: '' }[m])
 }
 
 $('#bar nav').addEventListener('click', e => { const m = (e.target as HTMLElement).dataset.mode as Mode; if (m) setMode(m) })
@@ -249,10 +249,11 @@ $('#panel').addEventListener('input', e => { const t = e.target as HTMLInputElem
   else if (t.id === 'size') brush.size = v; else if (t.id === 'soft') brush.hardness = 1 - v / 100; else if (t.id === 'opacity') brush.opacity = v / 100; else if (t.id === 'block') block = v; else if (t.id === 'colour') setColour(t.value)
   else if (t.id === 'tempo') tempo = v / 100; else if (t.id === 'phase') { playing = false; $('#play').textContent = 'Play'; cat.motion.phase = (v / 100) % 1; cat.refresh() } else if (t.id === 'bone') { bone = t.value; show.bones = true; panel() } else if (t.id === 'angle' && bone) cat.tweak = { ...cat.tweak, [bone]: (v * Math.PI) / 180 } })
 $('#panel').addEventListener('change', e => { if (/^(dye|pupil)$/.test((e.target as HTMLElement).id)) settle() })
-$('#run').onclick = () => { input.runToggle = !input.runToggle; $('#run').setAttribute('aria-pressed', String(input.runToggle)) }
+const setPace = (p: Pace) => { input.pace = input.pace === p ? 'walk' : p; for (const q of ['trot', 'run']) $('#' + q).setAttribute('aria-pressed', String(input.pace === q)) }
+$('#trot').onclick = () => setPace('trot'); $('#run').onclick = () => setPace('run')
 const toggleSit = () => { sitting = !sitting; $('#sit').setAttribute('aria-pressed', String(sitting)) }; $('#sit').onclick = toggleSit
 addEventListener('keydown', e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target as HTMLElement).tagName) || box.open) return
-  if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { e.preventDefault(); settle(); if (!drawing) e.shiftKey ? coat.redo() : coat.undo() } else if (e.code === 'Space' && mode === 'roam') { e.preventDefault(); (document.activeElement as HTMLElement)?.blur(); toggleSit() }
+  if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { e.preventDefault(); settle(); if (!drawing) e.shiftKey ? coat.redo() : coat.undo() } else if (e.code === 'KeyT' && mode === 'roam' && !e.repeat) setPace('trot'); else if (e.code === 'Space' && mode === 'roam') { e.preventDefault(); (document.activeElement as HTMLElement)?.blur(); toggleSit() }
   else if (mode !== 'roam' && e.code === 'ArrowLeft') $('#left').click(); else if (mode !== 'roam' && e.code === 'ArrowRight') $('#right').click() })
 
 const box = $<HTMLDialogElement>('#box')
@@ -274,7 +275,7 @@ async function cats() {
 $('#cats').onclick = cats
 
 // ------------------------------------------------------------------ loop
-const speedOf = { still: 0, walk: WALK, run: RUN, sit: 0 }
+const speedOf = { still: 0, walk: WALK, trot: TROT, run: RUN, sit: 0 }
 function tick(dt: number) { cat.uvView = show.uv; cat.wireView = show.mesh; cat.update(dt, speedOf[gait], gait === 'sit') }
 let heading: Compass = 'S', shown = '', grown = ''
 app.ticker.maxFPS = 60
@@ -284,7 +285,7 @@ app.ticker.add(t => {
     const size = AGES[hero.body.age].size; hero.container.scale.set(K * size); heroShade.width = 560 * K * size; heroShade.height = 200 * K * size
     const i = input.read(), sq = world.squash, moving = !!(i.x || i.y)
     if (moving) { if (sitting) toggleSit(); const a = (Math.atan2(i.y / sq, i.x) * 180) / Math.PI, cur = COMPASS.indexOf(heading) * 45, diff = ((a - cur + 540) % 360) - 180; if (Math.abs(diff) > 30) heading = COMPASS[((Math.round(a / 45) % 8) + 8) % 8]; hero.face(heading) }
-    hero.update(dt, moving ? (i.run ? RUN : WALK) : 0, sitting)
+    hero.update(dt, moving ? speedOf[i.pace] : 0, sitting)
     const h = (COMPASS.indexOf(hero.dir) * Math.PI) / 4, v = hero.motion.speed * dt * size; [at.x, at.y] = world.settle(at.x + Math.cos(h) * v, at.y + Math.sin(h) * v, 22)
     hero.container.position.set(at.x * world.px, at.y * world.px * sq); hero.container.zIndex = hero.container.y + 8; heroShade.position.set(hero.container.x, hero.container.y - 4); heroShade.zIndex = hero.container.y - 14
     world.reveal(hero.container.x, hero.container.y)
