@@ -18,7 +18,7 @@ const r = await p.evaluate(async () => {
   const find = (P: any, u: number, v: number) => { if (P.mirror) v = 2048 - v; const { pos, coat: C, tris } = P; for (let t = 0; t < tris.length; t += 3) { const [i, j, k] = [tris[t] * 2, tris[t + 1] * 2, tris[t + 2] * 2], D = (C[j] - C[i]) * (C[k + 1] - C[i + 1]) - (C[k] - C[i]) * (C[j + 1] - C[i + 1]); if (Math.abs(D) < 1e-6) continue; const a = ((u - C[i]) * (C[k + 1] - C[i + 1]) - (C[k] - C[i]) * (v - C[i + 1])) / D, q = ((C[j] - C[i]) * (v - C[i + 1]) - (u - C[i]) * (C[j + 1] - C[i + 1])) / D; if (a >= 0 && q >= 0 && a + q <= 1) return [pos[i] + (pos[j] - pos[i]) * a + (pos[k] - pos[i]) * q, pos[i + 1] + (pos[j + 1] - pos[i + 1]) * a + (pos[k + 1] - pos[i + 1]) * q] } return null }
   const gl = app.renderer.gl, seen: Record<string, Set<string>> = {}; let checks = 0, miss: string[] = []
   const frames: [string, string, number, number][] = []; for (const d of ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE']) { for (const ph of [0, 0.2, 0.4, 0.6, 0.8]) frames.push([d, 'stand', 40, ph], [d, 'stand', 115, ph], [d, 'stand', 290, ph]); frames.push([d, 'sit', 0, 0]) }
-  for (const [age, tail, muzzle] of [['kitten', 'normal', 'normal'], ['kitten', 'short', 'short'], ['adult', 'long', 'short'], ['adult', 'normal', 'normal']]) for (const [d, pose, speed, phase] of frames) {
+  for (const [age, tail, muzzle] of [['kitten', 'normal', 'normal'], ['kitten', 'short', 'long'], ['adult', 'long', 'short'], ['adult', 'normal', 'normal']]) for (const [d, pose, speed, phase] of frames) {
     wear({ age, tail, muzzle })
     cat.face(d, true); Object.assign(cat.motion, { pose, speed, phase, crouch: 0, time: 1.2 }); cat.refresh(); await sleep(0); cat.refresh(); app.render()
     const P = cat.posed(), m = P.mirror ? -1 : 1, res = app.renderer.resolution
@@ -38,15 +38,15 @@ const r = await p.evaluate(async () => {
   Object.assign(cat.motion, { speed: 0 }); app.ticker.start()
   return { checks, miss, seen: Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, [...v].join(' ')])), slip, skin: skin / 100, strokes }
 })
-say(r.miss.length === 0 && r.checks > 800, `${r.checks} marking checks across 8 directions, walking, running and sitting, at both ages and all three tails and both muzzles; ${r.miss.length} wrong`); r.miss.slice(0, 12).forEach(m => console.log('   ', m)); console.log(r.seen)
+say(r.miss.length === 0 && r.checks > 800, `${r.checks} marking checks across 8 directions, walking, running and sitting, at both ages and all three tails and muzzles; ${r.miss.length} wrong`); r.miss.slice(0, 12).forEach(m => console.log('   ', m)); console.log(r.seen)
 say(r.slip < 0.02, `planted paws drift ${(r.slip * 100).toFixed(2)}% of travel speed`); console.log(`     skinning takes ${r.skin.toFixed(2)} ms a frame here, a large mirrored brush step ${r.strokes.toFixed(1)} ms`)
 
 // a real brush stroke, saved, survives a reload byte for byte
 const hash = () => p.evaluate(async () => { const { coat } = (window as any).__lab; return [...new Uint8Array(await crypto.subtle.digest('SHA-256', coat.paint))].join() + JSON.stringify(coat.look) })
 const body = () => p.evaluate(() => { const { cat, hero, coat } = (window as any).__lab; return JSON.stringify([cat.body, hero.body, coat.look.body].map(b => [b.age, b.muzzle, b.tail, b.eyes, b.pupil])) }), same = (want: unknown[]) => JSON.stringify([want, want, want])
 const slide = (id: string, vs: string[]) => p.locator(id).evaluate((i: HTMLInputElement, vs) => { for (const v of vs) { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })) } i.dispatchEvent(new Event('change', { bubbles: true })) }, vs)
-await p.click('[data-mode=coat]'); await p.click('[data-slot=body]'); await p.click('[data-tail=short]'); await p.click('[data-age=kitten]'); await p.click('[data-muzzle=short]'); await p.click('[data-part=eyes]'); await slide('#dye', ['#808080', '#4060c0']); await slide('#pupil', ['50', '80']); await p.waitForTimeout(500)
-say(await body() === same(['kitten', 'short', 'short', [64, 96, 192], 0.8]), 'age, muzzle, tail, eye colour and pupils change on both screens')
+await p.click('[data-mode=coat]'); await p.click('[data-slot=body]'); await p.click('[data-tail=short]'); await p.click('[data-age=kitten]'); await p.click('[data-muzzle=long]'); await p.click('[data-part=eyes]'); await slide('#dye', ['#808080', '#4060c0']); await slide('#pupil', ['50', '80']); await p.waitForTimeout(500)
+say(await body() === same(['kitten', 'long', 'short', [64, 96, 192], 0.8]), 'age, muzzle, tail, eye colour and pupils change on both screens')
 for (const [k, c] of [['ears', '#2040e0'], ['nose', '#20c040']]) { await p.click(`[data-part=${k}]`); await slide('#dye', ['#808080', c]); await p.waitForTimeout(700) }
 say(await p.evaluate(() => { const k = (window as any).__lab.coat.look; return k.ears.join() === '32,64,224' && k.nose.join() === '32,192,64' }), 'inner ears and nose take separate colours')
 await p.click('[data-mode=paint]')

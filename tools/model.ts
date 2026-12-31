@@ -47,24 +47,45 @@ export const FACES: Record<string, Face> = {
 }
 export let FACE = FACES.original
 /** Muzzle lengths, on either head. `reach` lengthens the muzzle by that share, `lift` raises the nose, `broad` widens the muzzle `cheek` fills the cheeks, `chin` raises the chin and `smile` the corners of the mouth. */
-export interface Muzzle { reach: number; lift: number; broad: number; cheek: number; chin: number; smile: number }
+export interface Muzzle { reach: number; lift: number; broad: number; cheek: number; chin: number; smile: number; /** Turns the whole head into an even wedge: a flat brow, slim cheeks, and no pinch behind the whiskers. */ wedge?: number; }
 export const MUZZLES: Record<string, Muzzle> = {
   normal: { reach: 0, lift: 0, broad: 0, cheek: 0, chin: 0, smile: 0 },
   short: { reach: -0.37, lift: 0.4, broad: 0.08, cheek: 0.7, chin: 1.3, smile: 0.8 },
+  long: { reach: 0.48, lift: 0, broad: 0, cheek: 0, chin: 0, smile: 0, wedge: 1 },
 }
 let MUZZLE = MUZZLES.normal, chin = 0 // chin: how far the point just reshaped belongs to a raised chin
 const HALF = SRC.eyes.pos.length / 2, mid = (a: number[][]) => [0, 1, 2].map(c => a.reduce((t, p) => t + p[c], 0) / a.length), EYES = [mid(SRC.eyes.pos.slice(0, HALF)), mid(SRC.eyes.pos.slice(HALF))]
 const FACING = (() => { const n = mid(SRC.eyes.nrm.slice(0, HALF)), l = Math.hypot(n[0], n[2]); return [Math.abs(n[0]) / l, n[2] / l] })() // which way an eye looks: [outward, forward]
 const gauss = (d: number, r: number) => Math.exp(-(d * d) / (r * r))
+const along = (T: number[][], z: number) => { if (z <= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (z < T[i][0]) return T[i - 1][1] + (T[i][1] - T[i - 1][1]) * (z - T[i - 1][0]) / (T[i][0] - T[i - 1][0]); return T[T.length - 1][1] }
+// The line of the head from the crown to the nose, measured from the eyes: [forward, up]. First with only the muzzle drawn out, then as one long slope.
+const DOME = [[-17, 5], [-14, 6], [-10, 7.6], [-7, 7.8], [-4, 7.4], [-2, 6.6], [0, 5.6], [1.7, 4.1], [3.8, 2.4], [5.7, 0.7], [8.2, -1], [11, -2.6]], SLOPE = [[-17, 5], [-14, 5.8], [-10, 6.5], [-7, 6], [-4, 5.1], [-2, 4.5], [0, 3.8], [1.7, 2.9], [3.8, 1.7], [5.7, 0.5], [8.2, -1.5], [11, -3.6]]
+// Half the width of the lower face, going forward: first the model's, which drops suddenly behind the whiskers, then one even taper.
+const CHEEK = [[-11, 9], [-8, 9.8], [-5, 10], [-3.5, 9.9], [-2, 9.5], [-0.5, 8.7], [1, 7.4], [2.5, 5.3], [4, 4.2], [5.5, 3.9], [7, 3.9], [8.5, 3.1], [10, 1.6]], TAPER = [[-11, 9], [-8, 8.7], [-5, 7.9], [-3.5, 7.5], [-2, 7], [-0.5, 6.5], [1, 6], [2.5, 5.4], [4, 4.8], [5.5, 4.1], [7, 3.3], [8.5, 2.5], [10, 1.4]]
+// The same along the jaw, below the mouth.
+const JAW = [[-11, 8.7], [-6.5, 9.3], [-3.5, 9], [-2, 8.3], [-0.5, 7.4], [1, 5.2], [2.5, 3], [4, 2.6], [5.5, 2.4], [7, 2.2], [8.5, 1.1]], SLIM = [[-11, 8.7], [-6.5, 8], [-3.5, 7.1], [-2, 6.6], [-0.5, 6.1], [1, 5.5], [2.5, 4.7], [4, 4], [5.5, 3.3], [7, 2.6], [8.5, 1.4]]
+/** Turns the whole head into one long wedge. Adds to move. */
+function wedge(p: number[], move: number[], w: Record<string, number>, E: number[][], eyeball: number) {
+  const own = eyeball >= 0 ? 1 : sstep(0.3, 1, (w.head ?? 0) + (w.earL ?? 0) + (w.earR ?? 0) + (w.eyeL ?? 0) + (w.eyeR ?? 0)), ear = Math.min(1, (w.earL ?? 0) + (w.earR ?? 0))
+  const drop = (y: number, z: number) => { const top = along(DOME, z); return (top - along(SLOPE, z)) * sstep(-3, top, y) }, eye = drop(0, 0)
+  if (eyeball >= 0) { move[1] -= eye; return }
+  const y = p[1] - E[0][1], z = p[2] - E[0][2] + Math.max(0, p[2] - E[0][2] - 1.2) * MUZZLE.reach, near = Math.max(...E.map(e => 1 - sstep(3, 6.5, Math.hypot(...p.map((x, c) => x - e[c])))))
+  const d = drop(y, z) * (1 - ear) + 1.5 * ear
+  move[1] -= (d + (eye - d) * near) * own
+  move[2] += 0.8 * sstep(-6, -8.5, y) * sstep(2, 5, z) * own // a firm chin, under the nose
+  if (y < -6.5) move[1] -= (y + 6.5) * 0.5 * sstep(-1, 8.5, z) * own // a light chin
+  const low = sstep(-6, -7.8, y), slim = (to: number[][], from: number[][]) => along(to, z) / along(from, z)
+  move[0] += p[0] * ((slim(TAPER, CHEEK) * (1 - low) + slim(SLIM, JAW) * low - 1) * (1 - sstep(-5.5, -2, y)) * (1 - 0.8 * near)) * own }
 /** Works in the model's resting space, in metres: x to the side, y up, z forward. w holds the model's own bone weights. */
 function reshape(q: number[], w: Record<string, number>, eyeball = -1): number[] {
   chin = 0; const F = FACE, U = 222, h = Object.entries(w).reduce((a, [n, v]) => a + (/^(head|ear|eye)/.test(n) ? v : n === 'neck2' ? v * 0.4 : 0), 0); if (!h) return q
   let p = q.map(x => x * U); const E = EYES.map(e => e.map(x => x * U)), s = Math.sign(p[0]) || 1
   const move = [0, 0, 0]; E.forEach((e, i) => { if (eyeball >= 0 && eyeball !== i) return; const d = p.map((x, c) => x - e[c]), k = eyeball >= 0 ? 1 : 1 - sstep(3.4, 8, Math.hypot(...d)); const o = Math.sign(e[0]), ca = Math.cos(F.tilt), sa = Math.sin(F.tilt), T = [o * FACING[1], -FACING[0]], t = d[0] * T[0] + d[2] * T[1], n = d[0] * o * FACING[0] + d[2] * FACING[1], t2 = (t * ca + d[1] * sa) * F.eye, v = [t2 * T[0] + n * F.eye * o * FACING[0], (d[1] * ca - t * sa) * F.eye * F.tall, t2 * T[1] + n * F.eye * FACING[1]]; for (let c = 0; c < 3; c++) move[c] += (v[c] - d[c]) * k; move[0] += Math.sign(e[0]) * F.apart * k; move[1] -= F.low * k })
-  const front = E[0][2] + 1.2, t = Math.max(0, p[2] - front); if (eyeball < 0) move[2] -= (F.muzzle * t * t) / (t + 1.5)
-  if (eyeball < 0) move[0] += s * F.cheek * gauss(Math.hypot(Math.abs(p[0]) - 7.5, p[1] - E[0][1] + 5.5, p[2] - E[0][2] + 4), 5)
+  const front = E[0][2] + 1.2, t = Math.max(0, p[2] - front); if (eyeball < 0) move[2] -= (F.muzzle * (MUZZLE.wedge ? 0.3 : 1) * t * t) / (t + 1.5)
+  if (eyeball < 0) move[0] += s * F.cheek * (MUZZLE.wedge ? 0.3 : 1) * gauss(Math.hypot(Math.abs(p[0]) - 7.5, p[1] - E[0][1] + 5.5, p[2] - E[0][2] + 4), 5)
   if (eyeball < 0) move[1] += F.smile * gauss(Math.hypot(Math.abs(p[0]) - 3, p[1] - E[0][1] + 6.2, (p[2] - E[0][2] - 2.5) / 2), 1.9)
   if (eyeball < 0) { const M = MUZZLE, k = sstep(0, 5, t); chin = sstep(-2, 3, p[2] - front) * (1 - sstep(-9.5, -6.5, p[1] - E[0][1])) * Math.min(1, M.chin) * gauss(p[0], 5.5); move[2] += M.reach * (FACE.muzzle > 0.3 ? 0.75 : 1) * t; move[1] += M.lift * k + M.chin * chin + M.smile * gauss(Math.hypot(Math.abs(p[0]) - 3, p[1] - E[0][1] + 6.2, (p[2] - E[0][2] - 2.5) / 2), 1.9); move[0] += p[0] * M.broad * k + s * M.cheek * gauss(Math.hypot(Math.abs(p[0]) - 6.5, p[1] - E[0][1] + 5, p[2] - E[0][2] + 1.5), 4) }
+  if (MUZZLE.wedge) wedge(p, move, w, E, eyeball)
   // The model's jaw hangs well below the chin behind it. On the kitten's big head that reads as a double chin.
   if (eyeball < 0 && F.jowl) { const y = p[1] - E[0][1]; if (y < -6.5) move[1] -= (y + 6.5) * F.jowl * sstep(0.35, 1, w.head ?? 0) * (1 - 0.55 * sstep(-1, 4.5, p[2] - E[0][2])) }
   p = p.map((x, c) => x + move[c])
@@ -142,15 +163,17 @@ function throat(body: Mesh, bones: Bone[]) {
     if (rest > 1e-6) { for (const n of ['neck', 'chest']) if (w[n]) w[n] *= (all - head) / rest } else if (all - head > 1e-6) w.neck = all - head
     if (head > 1e-6) w.head = head; else delete w.head }) }
 export function build(pose: string, face = 'original', muzzle = 'normal'): Posed {
-  FACE = FACES[face]; MUZZLE = MUZZLES[muzzle]
+  MUZZLE = MUZZLES[muzzle]; FACE = FACES[face]
   const P = POSES[pose], W = worlds(P.clip, P.tail), name = (s: any, j: number): string => G.nodes[s.joints[j]].name
   shift = P.shift
   const sweep = curve(at(W[nodeId.get('tail1')!], [0, 0, 0]), P.tail), JS = [1, 2, 3, 4, 5].map(i => TS[+JOINT['tail' + i].slice(4) - 1]), JM = JS.map((s, i) => (s + (JS[i + 1] ?? TL)) / 2)
+  // on a long muzzle the whiskers move along in one piece, or they would stretch
+  const ROOT = [1, -1].map(g => { const at = SRC.whiskers.pos.filter(p => p[0] * g > 0).reduce((a, p) => (Math.abs(p[0]) < Math.abs(a[0]) ? p : a)), to = reshape(at, { head: 1 }); return { by: to.map((x, c) => x - at[c]) } })
   const skin = (m: typeof SRC.body): Mesh => {
     const inv = read(m.skin.inverseBindMatrices), B = m.skin.joints.map((n: number, i: number) => mul(W[n], inv[i]))
     const pos: V3[] = [], nrm: V3[] = [], w: Record<string, number>[] = [], raw: Record<string, number>[] = []
     m.pos.forEach((p, i) => { const own: Record<string, number> = {}; m.w[i].forEach((f, k) => { if (f) own[name(m.skin, m.j[i][k])] = f })
-      const q = reshape(p, own, m === SRC.eyes ? +(i >= HALF) : -1), N = chin ? norm([m.nrm[i][0], m.nrm[i][1] + 0.35 * chin, m.nrm[i][2] + 0.5 * chin]) : m.nrm[i], a: V3 = [0, 0, 0], b: V3 = [0, 0, 0], o: Record<string, number> = {}, r: Record<string, number> = {}
+      const q = m === SRC.whiskers && MUZZLE.wedge ? p.map((x, c) => x + ROOT[+(p[0] < 0)].by[c]) : reshape(p, own, m === SRC.eyes ? +(i >= HALF) : -1), N = chin ? norm([m.nrm[i][0], m.nrm[i][1] + 0.35 * chin, m.nrm[i][2] + 0.5 * chin]) : m.nrm[i], a: V3 = [0, 0, 0], b: V3 = [0, 0, 0], o: Record<string, number> = {}, r: Record<string, number> = {}
       for (let k = 0; k < 4; k++) { const f = m.w[i][k]; if (!f) continue; const M = B[m.j[i][k]], x = at(M, q), y = at(M, N, 0), n = name(m.skin, m.j[i][k]); for (let c = 0; c < 3; c++) { a[c] += f * x[c]; b[c] += f * y[c] } r[n] = (r[n] ?? 0) + f; for (const [g, v] of Object.entries(FOLLOW[n])) o[g] = (o[g] ?? 0) + f * v }
       const T = m === SRC.body ? LEVEL[i] : null
       if (T) { // the part of this vertex that follows the tail rides the smooth curve, and passes gently from one game bone to the next

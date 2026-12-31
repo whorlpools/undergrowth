@@ -7,7 +7,7 @@ The current drawings in `art/` are made from the 3D cat in `source/cat-model`, s
 `art/<age>/<pose>/<direction>/<part>.<layer>.png`
 
 - **pose**: `stand`, `sit`
-- **age**: `kitten` or `adult`. Each has its own head and body. Both are drawn to fill the same canvas; the game makes the kitten smaller. `kitten-short` and `adult-short` hold only the face (`head`, `eyes`, `lash`, `blink`, `whiskers`) for the short muzzle. Everything else is shared with the normal cat, so a new body drawing needs making only once per age.
+- **age**: `kitten` or `adult`. Each has its own head and body. Both are drawn to fill the same canvas; the game makes the kitten smaller. `kitten-short`, `kitten-long`, `adult-short` and `adult-long` hold only the face (`head`, `eyes`, `lash`, `blink`, `whiskers`) for the short and long muzzles; the long ones also have their own `earL`, `earR` and `torso`, because that head is flatter on top. Everything else is shared with the normal cat, so a new body drawing needs making only once per age.
 - **direction**: `S` front, `SE` front right, `E` right side, `NE` back right, `N` back. The game mirrors these for the three left-facing views, and swaps the coat's left and right back so markings stay on the correct side.
 - **part**: `torso`, `head`, `tail` (the half nearest the body), `tip` (the end half), `earL`, `earR`, `legFL`, `legFR`, `legHL`, `legHR`. Front-facing views also have `eyes`, `lash`, `blink` and `whiskers`. L and R are the cat's own left and right; F is front and H is hind.
 - **layer**:

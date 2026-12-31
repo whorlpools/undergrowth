@@ -3,8 +3,8 @@ import { hex, toHex, type RGB } from '../coat/Coat'
 /** Tail lengths, as a share of the drawn tail. */
 export const TAILS = { short: 0.36, normal: 0.68, long: 1 } as const
 export type Tail = keyof typeof TAILS
-/** Muzzle lengths: short as in a Persian. */
-export const MUZZLES = { short: 'Short', normal: 'Normal' } as const
+/** Muzzle lengths: short as in a Persian, long as in an Oriental. */
+export const MUZZLES = { short: 'Short', normal: 'Normal', long: 'Long' } as const
 export type Muzzle = keyof typeof MUZZLES
 export type Age = 'kitten' | 'adult'
 /** Each age has its own body and head. `size` is how big it is beside an adult. `pupil` is how wide the pupils are until the player changes them, from 0 (a slit) to 1. */

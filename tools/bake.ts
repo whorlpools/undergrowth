@@ -293,6 +293,7 @@ const cfg: any = { art: ART, scale: SCALE, origin: [OX, OY], pitch: PITCH, coat:
 { const c = createCanvas(256, 256).getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(await loadImage('source/cat-model/Eyes_Green.jpg'), 0, 0, 256, 256); writeFileSync('public/cat/eye.webp', c.canvas.toBuffer('image/webp', 92)) }
 const rest = build('stand'); cfg.outlines = outlines(rest.body); if (Object.keys(cfg.outlines).length !== 2) throw new Error('Coat map: expected a left and a right side')
 // A short or long muzzle has its own drawings of the face. The rest of the cat is shared with the normal one.
+const faceParts = (m: string) => MUZZLES[m].wedge ? [...FACE_PARTS, 'earL', 'earR', 'torso'] : FACE_PARTS
 const FACE_PARTS = ['head', 'eyes', 'lash', 'blink', 'whiskers']; cfg.muzzles = Object.keys(MUZZLES).filter(m => m !== 'normal')
 for (const age of Object.keys(cfg.faces)) for (const muzzle of ['normal', ...cfg.muzzles]) for (const pose of ['stand', 'sit']) {
   const plain = muzzle === 'normal', face = plain ? age : `${age}-${muzzle}`
@@ -306,13 +307,13 @@ for (const age of Object.keys(cfg.faces)) for (const muzzle of ['normal', ...cfg
     const T: number[][] = []; for (let t = 0; t < G.body.tris.length; t += 3) T.push(G.body.tris.slice(t, t + 3))
     FRONT = Math.sign(T.reduce((a, t) => a + area(V, t[0], t[1], t[2]) * Math.sign(V[t[0]].nz + V[t[1]].nz + V[t[2]].nz), 0))
     const order = ORDER[pose][dir], rank = (n: string) => order.indexOf(n), parts: M[] = [], out = `art/${face}/${pose}/${dir}`; if (wantArt) mkdirSync(out, { recursive: true })
-    const C = () => createCanvas(ART, ART).getContext('2d'), save = (n: string, k: string, c: SKRSContext2D) => (plain || FACE_PARTS.includes(n)) && writeFileSync(`${out}/${n}.${k}.png`, c.canvas.toBuffer('image/png'))
+    const C = () => createCanvas(ART, ART).getContext('2d'), save = (n: string, k: string, c: SKRSContext2D) => (plain || faceParts(muzzle).includes(n)) && writeFileSync(`${out}/${n}.${k}.png`, c.canvas.toBuffer('image/png'))
     const L = { eyes: C(), lash: C(), whiskers: C() }, F = features(G, V, T.filter(t => area(V, t[0], t[1], t[2]) * FRONT > 0).flat(), deg, L)
     whole(V, T)
     const mid = middle(G, reg, deg), ease = easing(G, reg, deg, mid), onHead = (m: M) => { m.v.forEach(v => (v.ease = q => q.d + (mid - q.d) * HEAD)); return m }
     UNDER = order.slice(0, rank('head')); LEVELS = order; TOP.fill(99); for (const t of T) if (area(V, t[0], t[1], t[2]) * FRONT > 0.02) cover(V, t, (i, d) => { if (d > NEAR[i] - 0.01) TOP[i] = Math.max(...t.map(k => rank(reg.label[k]))) })
     for (const n of order) {
-      if (!plain && n !== 'head') continue
+      if (!plain && n !== 'head' && !faceParts(muzzle).includes(n)) continue
       const far = reg.far[n], R = over(n), Q = V.map((v, i) => ({ ...v, thin: reg.far.earL[i] < 8 || reg.far.earR[i] < 8, neck: n === 'head' && reg.far.torso[i] < 22, ease: ease(i), fade: !far[i] ? 1 : rank(reg.label[i]) < rank(n) ? 1 - sstep(0.1, 0.95, far[i] / R) : 1, ink: far[i] ? 1 - (n === 'head' && PROFILE ? sstep(0.45, 1, far[i] / R) : sstep(0.1, 0.7, far[i] / R)) : 1 }))
       if (n === 'tail' && dir === 'N') Q.forEach((v, i) => { v.fade = far[i] ? 0 : sstep(0.05, 0.55, reg.far.torso[i] / over('torso')); v.ink = sstep(0.3, 0.8, v.fade) }) // from behind, the folds where the tail turns up stay under the rump
       const m = part(n, Q, T.filter(t => t.some(i => !far[i]) || t.every(i => far[i] < R))); if (n === 'tip' && pose === 'sit' && dir === 'N') m.skirt = [] // this tail points straight at the viewer, and its line would tear when it swings
@@ -326,10 +327,11 @@ for (const age of Object.keys(cfg.faces)) for (const muzzle of ['normal', ...cfg
         parts.push(onHead(part('eyes', e, t, false)), onHead(overlay('lash', F.eyeBox, F.depth, 'head'))) }; const lid = onHead(eyelids(V, T, F.rims)); if (lid.tris.length) parts.push(lid)
         if (wantArt) { save('eyes', 'shape', L.eyes); save('eyes', 'ink', C()); save('lash', 'ink', L.lash); const sh = C(), none = C(), ink = C(); if (lid.tris.length) { drawPart(lid, false, sh, none); save('blink', 'shape', sh)
           for (const l of F.rims) ribbon(ink, l.map(p => [p.x, p.line + 1.2] as P2), t => 3.8 * Math.sin(Math.PI * (0.1 + 0.8 * t)), `rgb(${INK})`)
+          ink.globalCompositeOperation = 'destination-in'; ink.beginPath(); for (let t = 0; t < lid.tris.length; t += 3) { const q = lid.tris.slice(t, t + 3).map(i => lid.v[i]); if ((q[1].x - q[0].x) * (q[2].y - q[0].y) < (q[2].x - q[0].x) * (q[1].y - q[0].y)) q.reverse(); q.forEach((v, k) => (k ? ink.lineTo(v.x, v.y) : ink.moveTo(v.x, v.y))); ink.closePath() } ink.fill()
           save('blink', 'ink', ink) } } }
       if (F.whiskers) { parts.push(onHead(overlay('whiskers', F.box, F.whiskers, 'head'))); if (wantArt) save('whiskers', 'ink', L.whiskers) }
     }
-    writeFileSync(`public/cat/rig/${id}-${dir}.json`, JSON.stringify({ face, pose, dir, parts: parts.filter(p => plain || FACE_PARTS.includes(p.name)).map(p => dump(p, names)) }))
+    writeFileSync(`public/cat/rig/${id}-${dir}.json`, JSON.stringify({ face, pose, dir, parts: parts.filter(p => plain || faceParts(muzzle).includes(p.name)).map(p => dump(p, names)) }))
     console.log(face, pose, dir, 'verts', parts.reduce((a, p) => a + p.v.length, 0), 'tris', parts.reduce((a, p) => a + p.tris.length / 3, 0))
   }
 }

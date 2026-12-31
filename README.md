@@ -44,7 +44,7 @@ Patterns are described in `tools/patterns.ts`. `npm run patterns` draws them to 
 
 - Movement: `src/character/motion.ts`
 - The kitten and the adult: `FACES` and the kitten's proportions in `tools/model.ts`, then `npm run art:model && npm run rig`
-- The short muzzle: `MUZZLES` in `tools/model.ts`, then `npm run art:model && npm run rig`
+- The short and long muzzles: `MUZZLES` in `tools/model.ts`, then `npm run art:model && npm run rig`
 - How big each age is in the world, and tail lengths: `AGES` and `TAILS` in `src/character/body.ts`
 - Poses and how the model's bones drive the game's skeleton: `tools/model.ts`, then `npm run art:model && npm run rig`
 - Which part draws in front: `ORDER` in `tools/bake.ts`, then `npm run art:model && npm run rig`
